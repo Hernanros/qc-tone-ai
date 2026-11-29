@@ -117,4 +117,4 @@ Which phases cover which requirements. Updated during roadmap creation.
 
 ---
 *Requirements defined: 2026-11-29*
-*Last updated: 2026-11-29 after initial definition*
+*Last updated: 2026-11-29 after roadmap creation — traceability confirmed, all 25 v1 requirements mapped*
