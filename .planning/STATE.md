@@ -3,15 +3,15 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
 status: in_progress
-stopped_at: 01-03-PLAN.md complete (2026-11-30)
-last_updated: "2026-11-30T09:44:44.000Z"
-last_activity: 2026-11-30 — Plan 01-03 complete; transport hardened with write-lock + RX thread + DeviceLostError; 29 offline tests passing
+stopped_at: 01-04-PLAN.md complete (2026-11-30)
+last_updated: "2026-11-30T09:50:51.000Z"
+last_activity: 2026-11-30 — Plan 01-04 complete; full 5-step handshake, KeepAlive thread, alive() probe, D-03 disconnect; 49 offline tests passing
 progress:
   total_phases: 5
   completed_phases: 0
   total_plans: 1
-  completed_plans: 3
-  percent: 5
+  completed_plans: 4
+  percent: 7
 ---
 
 # Project State
@@ -26,29 +26,29 @@ See: .planning/PROJECT.md (updated 2026-11-29)
 ## Current Position
 
 Phase: 1 of 5 (Protocol Foundation)
-Plan: 3 of 6 in current phase (01-03 complete)
-Status: In progress — 01-04 (KeepAlive + alive()) is next
-Last activity: 2026-11-30 — Plan 01-03 complete; transport hardened (write-lock, RX thread, DeviceLostError); 29 offline tests passing
+Plan: 4 of 6 in current phase (01-04 complete)
+Status: In progress — 01-05 (Codec: BinaryPreset↔PresetGraph) is next
+Last activity: 2026-11-30 — Plan 01-04 complete; full 5-step handshake, KeepAlive thread, alive() probe, D-03; 49 offline tests passing
 
-Progress: [█░░░░░░░░░] 4%
+Progress: [█░░░░░░░░░] 7%
 
 ## Performance Metrics
 
 **Velocity:**
 
-- Total plans completed: 3
-- Average duration: 14 min
-- Total execution time: 42 min
+- Total plans completed: 4
+- Average duration: 12 min
+- Total execution time: 48 min
 
 **By Phase:**
 
 | Phase | Plans | Total | Avg/Plan |
 |-------|-------|-------|----------|
-| 1. Protocol Foundation | 3 | 42 min | 14 min |
+| 1. Protocol Foundation | 4 | 48 min | 12 min |
 
 **Recent Trend:**
 
-- Last 5 plans: 01-01 (25 min), 01-02 (7 min), 01-03 (10 min)
+- Last 5 plans: 01-01 (25 min), 01-02 (7 min), 01-03 (10 min), 01-04 (6 min)
 - Trend: —
 
 *Updated after each plan completion*
@@ -72,6 +72,10 @@ Recent decisions affecting current work:
 - 01-03: DeviceLostError as queue sentinel pattern — RX thread puts error into queue; surfaced at recv_queue_get call site (not raised in RX thread)
 - 01-03: queue.Queue replaces bare list for _recv_queue — thread-safe put/get without explicit locking; Queue.Empty on timeout is the natural protocol
 - 01-03: ctypes mock test scaffolding — ctypes.c_void_p(0) required (not MagicMock) for globals used with ctypes.addressof()
+- 01-04: SessionManager(transport=None) injection — optional transport for testability; real HIDTransport created if None
+- 01-04: _MSG_CLASS_MAP dispatch dict — maps CortexMessageType → proto class; unknown types skipped (T-04-02)
+- 01-04: threading.Event.wait(0.200) for KeepAlive — interruptible; stop_event.set() wakes it immediately (unlike time.sleep)
+- 01-04: close() stop_event.set() before join — threading contract from RESEARCH.md; event signals loop exit cleanly
 
 ### Pending Todos
 
@@ -90,6 +94,6 @@ None yet.
 
 ## Session Continuity
 
-Last session: 2026-11-30T09:44:44.000Z
-Stopped at: Plan 01-03 complete — transport hardened, 29 offline tests passing
-Resume file: .planning/phases/01-protocol-foundation/01-04-PLAN.md
+Last session: 2026-11-30T09:50:51.000Z
+Stopped at: Plan 01-04 complete — full 5-step handshake, KeepAlive thread, alive() probe, 49 offline tests passing
+Resume file: .planning/phases/01-protocol-foundation/01-05-PLAN.md
