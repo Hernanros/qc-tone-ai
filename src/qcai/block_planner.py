@@ -1,75 +1,210 @@
 """BlockPlanner: ToneSpec-to-PresetGraph assembler.
 
 Validates all block hashes in a ToneSpec against the BlockCatalog, checks
-structural rules (must have amp, must have cab, no duplicate categories),
-and assembles a PresetGraph for the codec layer.
+param ranges, and assembles a PresetGraph for the codec layer.
 
 Layer separation (T-03-02): Downward data flow only.
 AI layer -> BlockPlanner -> PresetGraph -> codec layer.
 The codec and protobuf modules are strictly off-limits here.
 
-Wave 0 scope: stub only — full implementation in Wave 1/2 (plans 03-02, 03-03).
+Wave 1 scope (plan 03-02): hash validation, param range check, expression
+pedal wiring, and stomp assignment construction.
+Wave 2 scope (plan 03-03): validate_structure() structural checks and retry loop.
 """
 
 from qcai.tone_spec import ToneSpec
-from qcai.models import PresetGraph
-from qcai.errors import ValidationError  # noqa: F401
+from qcai.models import PresetGraph, BlockGraph, ChainGraph, ParamGraph, StompAssignment
+from qcai.errors import ValidationError, BlockNotFoundError
 
 
 class BlockPlanner:
     """Assembles a PresetGraph from a validated ToneSpec.
 
-    Usage (Wave 1+):
+    Usage:
         planner = BlockPlanner(block_catalog)
         graph = planner.assemble(spec)
 
-    Wave 0 behavior: stubs raise NotImplementedError. BlockCatalog reference
-    is stored for Wave 1/2 implementation.
+    Hash validation (T-03-03):
+        Every block hash in the ToneSpec (amp, cab, every effect) is validated
+        against the BlockCatalog via lookup_by_hash() before any BlockGraph is
+        constructed. ValidationError is raised immediately on the first miss.
+
+    Param range validation (T-03-04):
+        Every float_value in [0.0, 1.0] — values outside this range raise
+        ValidationError before PresetGraph assembly.
+
+    Layer separation:
+        Strictly excluded: codec and generated protobuf bindings.
+        The grep gate in plan 03-01-02 is permanent.
     """
 
     def __init__(self, block_catalog):
         """Initialize BlockPlanner.
 
         Args:
-            block_catalog: BlockCatalog instance used to validate block hashes
-                           in ToneSpec against the device catalog.
+            block_catalog: BlockCatalog instance used to validate block hashes.
         """
-        self._catalog = block_catalog
+        self.catalog = block_catalog
 
     def assemble(self, spec: ToneSpec) -> PresetGraph:
-        """Assemble a PresetGraph from a validated ToneSpec.
+        """Assemble a PresetGraph from a ToneSpec with full hash and param validation.
+
+        Validation sequence (T-03-03, T-03-04):
+            1. Validate amp_hash via catalog.lookup_by_hash()
+            2. Validate cab_hash via catalog.lookup_by_hash()
+            3. Validate every effect.block_hash via catalog.lookup_by_hash()
+            4. Range-check all param float_values in [0.0, 1.0]
+            5. Build BlockGraph list
+            6. Wire expression pedal into target block's params
+            7. Build stomp_assignments from stomp_groups
+            8. Return PresetGraph
 
         Args:
-            spec: ToneSpec with all block hashes validated against catalog.
+            spec: ToneSpec with all block hashes and parameters.
 
         Returns:
             PresetGraph ready for ProtobufCodec.encode().
 
         Raises:
-            ValidationError: ToneSpec fails structural validation
-                             (no amp, no cab, duplicate categories, invalid hash).
-
-        Note:
-            Implemented in Wave 1/2 (plans 03-02, 03-03).
+            ValidationError: Any hash is not in catalog, or any param float_value
+                             is outside [0.0, 1.0].
         """
-        raise NotImplementedError("Implemented in Wave 1/2 (plans 03-02, 03-03)")
+        # --- Step 1: Validate amp_hash (T-03-03) ---
+        try:
+            self.catalog.lookup_by_hash(spec.amp_hash)
+        except BlockNotFoundError:
+            raise ValidationError(
+                f"Amp hash 0x{spec.amp_hash:08X} not in catalog"
+            )
+
+        # --- Step 2: Validate cab_hash (T-03-03) ---
+        try:
+            self.catalog.lookup_by_hash(spec.cab_hash)
+        except BlockNotFoundError:
+            raise ValidationError(
+                f"Cab hash 0x{spec.cab_hash:08X} not in catalog"
+            )
+
+        # --- Step 3: Validate effect hashes (T-03-03) ---
+        for effect in spec.effects:
+            try:
+                self.catalog.lookup_by_hash(effect.block_hash)
+            except BlockNotFoundError:
+                raise ValidationError(
+                    f"Effect hash 0x{effect.block_hash:08X} not in catalog "
+                    f"(category={effect.category}, column={effect.column})"
+                )
+
+        # --- Step 4: Range-check all param float_values (T-03-04) ---
+        for effect in spec.effects:
+            for p in effect.params:
+                if p.value < 0.0 or p.value > 1.0:
+                    raise ValidationError(
+                        f"param_index={p.param_index} value={p.value} out of range "
+                        f"[0.0, 1.0] for block 0x{effect.block_hash:08X}"
+                    )
+
+        # --- Step 5: Build BlockGraph list ---
+        # Place amp at column 0, cab at column 1 (conventions from wire protocol).
+        # Effects use their column value from ToneSpec.
+        amp_block = BlockGraph(
+            model_hash=spec.amp_hash,
+            column=0,
+            params=[],
+        )
+        cab_block = BlockGraph(
+            model_hash=spec.cab_hash,
+            column=1,
+            params=[],
+        )
+        effect_blocks = []
+        for effect in spec.effects:
+            params = [
+                ParamGraph(index=p.param_index, float_value=p.value)
+                for p in effect.params
+            ]
+            effect_blocks.append(
+                BlockGraph(
+                    model_hash=effect.block_hash,
+                    column=effect.column,
+                    params=params,
+                )
+            )
+
+        all_blocks = [amp_block, cab_block] + effect_blocks
+
+        # --- Step 6: Build metadata and PresetGraph ---
+        preset_name = (spec.tone_description[:32] if spec.tone_description else "AI Preset")
+        graph = PresetGraph(
+            name=preset_name,
+            chains=[ChainGraph(row=0, blocks=all_blocks)],
+        )
+
+        # --- Step 7: Wire expression pedal into target block ---
+        ep = spec.expression_pedal
+        if ep is not None:
+            target_block = next(
+                (b for b in all_blocks if b.column == _slot_to_column(ep.block_slot)),
+                None,
+            )
+            if target_block is not None:
+                ep_param = ParamGraph(
+                    index=ep.param_index,
+                    expression=0,
+                    expression_min=ep.min_val,
+                    expression_max=ep.max_val,
+                )
+                target_block.params.append(ep_param)
+
+        # --- Step 8: Build stomp assignments ---
+        for sg in spec.stomp_groups:
+            stomped_block = next(
+                (b for b in all_blocks if b.column == _slot_to_column(sg.block_slot)),
+                None,
+            )
+            if stomped_block is not None:
+                graph.stomp_assignments.append(
+                    StompAssignment(
+                        stomp_index=sg.stomp_index,
+                        row=0,
+                        column=stomped_block.column,
+                    )
+                )
+
+        return graph
 
     def validate_structure(self, spec: ToneSpec) -> list[str]:
         """Validate a ToneSpec structure and return a list of violations.
-
-        Checks:
-        - At least one amp block present
-        - At least one cab block present
-        - No duplicate block categories (e.g. two amps)
-        - All block hashes found in catalog
-
-        Args:
-            spec: ToneSpec to validate.
-
-        Returns:
-            List of violation strings. Empty list means valid.
 
         Note:
             Implemented in Wave 2 (plan 03-03).
         """
         raise NotImplementedError("Implemented in Wave 2 (plan 03-03)")
+
+
+def _slot_to_column(block_slot) -> int:
+    """Convert a block_slot identifier to a numeric column.
+
+    block_slot may be an integer column index (direct) or a string like
+    "amp", "cab", or a stringified integer "2". This helper normalises all
+    forms to an int column so expression pedal and stomp wiring can locate
+    their target BlockGraph by column.
+
+    Args:
+        block_slot: int column, or str "amp"/"cab"/"N".
+
+    Returns:
+        int column index.
+    """
+    if isinstance(block_slot, int):
+        return block_slot
+    # Named slots for amp/cab
+    if block_slot == "amp":
+        return 0
+    if block_slot == "cab":
+        return 1
+    # Stringified integer
+    try:
+        return int(block_slot)
+    except (ValueError, TypeError):
+        return -1  # No match — target_block will be None
