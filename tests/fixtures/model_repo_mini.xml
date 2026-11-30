@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ModelRepo>
+  <!-- Amp blocks (KB-01) -->
+  <Model id="1001" name="Test Clean Amp" category="amp">
+    <Param index="0" name="Gain" min="0.0" max="1.0" default="0.5" type="continuous" unit="%"/>
+    <Param index="1" name="Bass" min="0.0" max="1.0" default="0.5" type="continuous" unit="%"/>
+    <Param index="2" name="Treble" min="0.0" max="1.0" default="0.5" type="continuous" unit="%"/>
+  </Model>
+
+  <!-- Drive block -->
+  <Model id="1002" name="Test Overdrive" category="drive">
+    <Param index="0" name="Drive" min="0.0" max="1.0" default="0.3" type="continuous" unit="%"/>
+    <Param index="1" name="Tone" min="0.0" max="1.0" default="0.5" type="continuous" unit="%"/>
+    <Param index="2" name="Level" min="0.0" max="1.0" default="0.8" type="continuous" unit="%"/>
+  </Model>
+
+  <!-- Delay block -->
+  <Model id="1003" name="Test Delay" category="delay">
+    <Param index="0" name="Time" min="0.0" max="2000.0" default="500.0" type="continuous" unit="ms"/>
+    <Param index="1" name="Feedback" min="0.0" max="1.0" default="0.4" type="continuous" unit="%"/>
+    <Param index="2" name="Mix" min="0.0" max="1.0" default="0.3" type="continuous" unit="%"/>
+  </Model>
+
+  <!-- Reverb block -->
+  <Model id="1004" name="Test Reverb" category="reverb">
+    <Param index="0" name="Decay" min="0.0" max="10.0" default="2.0" type="continuous" unit="s"/>
+    <Param index="1" name="Mix" min="0.0" max="1.0" default="0.4" type="continuous" unit="%"/>
+    <Param index="2" name="Pre-Delay" min="0.0" max="500.0" default="20.0" type="continuous" unit="ms"/>
+  </Model>
+
+  <!-- Cab parent block — has symbolic bound on Room Level -->
+  <Model id="2001" name="Cab Parent" category="cab">
+    <Param index="0" name="Room Level" min="MIN_EQ_DB" max="1.0" default="0.0" type="continuous" unit="dB"/>
+    <Param index="1" name="Mic Level" min="0.0" max="1.0" default="0.8" type="continuous" unit="%"/>
+    <Param index="2" name="Position" min="0.0" max="1.0" default="0.5" type="continuous" unit="%"/>
+  </Model>
+
+  <!-- Cab child block — clones parent, overrides default for Room Level -->
+  <Model id="2002" name="Cab Child Clone" category="cab" clones="2001">
+    <Param index="0" name="Room Level" min="MIN_EQ_DB" max="1.0" default="0.5" type="continuous" unit="dB"/>
+  </Model>
+
+  <!-- Archetype: Cory Wong (KB-02) -->
+  <Model id="9001" name="Cory Wong The Clean Machine" category="amp">
+    <Param index="0" name="Gain" min="0.0" max="1.0" default="0.4" type="continuous" unit="%"/>
+    <Param index="1" name="Bass" min="0.0" max="1.0" default="0.5" type="continuous" unit="%"/>
+    <Param index="2" name="Middle" min="0.0" max="1.0" default="0.5" type="continuous" unit="%"/>
+    <Param index="3" name="Treble" min="0.0" max="1.0" default="0.5" type="continuous" unit="%"/>
+    <Param index="4" name="Presence" min="0.0" max="1.0" default="0.5" type="continuous" unit="%"/>
+    <Param index="5" name="Output" min="0.0" max="1.0" default="0.7" type="continuous" unit="%"/>
+  </Model>
+
+  <!-- Archetype: Tim Henson (KB-03) -->
+  <Model id="9002" name="Tim Henson Roses" category="amp">
+    <Param index="0" name="Gain" min="0.0" max="1.0" default="0.3" type="continuous" unit="%"/>
+    <Param index="1" name="Bass" min="0.0" max="1.0" default="0.5" type="continuous" unit="%"/>
+    <Param index="2" name="Mid" min="0.0" max="1.0" default="0.5" type="continuous" unit="%"/>
+    <Param index="3" name="Treble" min="0.0" max="1.0" default="0.5" type="continuous" unit="%"/>
+    <Param index="4" name="Presence" min="0.0" max="1.0" default="0.5" type="continuous" unit="%"/>
+    <Param index="5" name="Output" min="0.0" max="1.0" default="0.7" type="continuous" unit="%"/>
+  </Model>
+
+  <!-- Archetype: Plini (KB-04) -->
+  <Model id="9003" name="Plini Clean" category="amp">
+    <Param index="0" name="Gain" min="0.0" max="1.0" default="0.35" type="continuous" unit="%"/>
+    <Param index="1" name="Bass" min="0.0" max="1.0" default="0.5" type="continuous" unit="%"/>
+    <Param index="2" name="Mid" min="0.0" max="1.0" default="0.5" type="continuous" unit="%"/>
+    <Param index="3" name="Treble" min="0.0" max="1.0" default="0.5" type="continuous" unit="%"/>
+    <Param index="4" name="Master" min="0.0" max="1.0" default="0.7" type="continuous" unit="%"/>
+    <Param index="5" name="Output" min="0.0" max="1.0" default="0.7" type="continuous" unit="%"/>
+  </Model>
+
+  <!-- Archetype: John Mayer (KB-05) -->
+  <Model id="9004" name="John Mayer Smooth Operator" category="amp">
+    <Param index="0" name="Volume" min="0.0" max="1.0" default="0.6" type="continuous" unit="%"/>
+    <Param index="1" name="Bass" min="0.0" max="1.0" default="0.5" type="continuous" unit="%"/>
+    <Param index="2" name="Treble" min="0.0" max="1.0" default="0.5" type="continuous" unit="%"/>
+    <Param index="3" name="Output" min="0.0" max="1.0" default="0.7" type="continuous" unit="%"/>
+  </Model>
+</ModelRepo>
