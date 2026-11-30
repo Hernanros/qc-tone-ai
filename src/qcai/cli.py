@@ -3,6 +3,9 @@
 Registered as the `qc` command via [project.scripts] in pyproject.toml.
 
 Errors go to stderr; data output (qc read block summary) goes to stdout.
+
+D-03: DeviceLostError is caught here — surfaces clean error message to stderr
+      and exits non-zero. No auto-reconnect.
 """
 
 import sys
@@ -11,7 +14,7 @@ import click
 
 from qcai.codec import ProtobufCodec
 from qcai.session import SessionManager
-from qcai.transport import DeviceConflictError, DeviceNotFoundError
+from qcai.transport import DeviceConflictError, DeviceNotFoundError, DeviceLostError
 
 
 @click.group()
@@ -32,6 +35,7 @@ def read() -> None:
     Full human-readable block summary formatter is added in Plan 06.
 
     Errors are printed to stderr and the process exits non-zero.
+    D-03: DeviceLostError prints clean message and exits non-zero.
     """
     session = SessionManager()
 
@@ -43,21 +47,29 @@ def read() -> None:
     except DeviceNotFoundError as exc:
         click.echo(str(exc), err=True)
         sys.exit(1)
+    except DeviceLostError:
+        # D-03: device disconnected during handshake
+        click.echo("Device disconnected — reconnect your QC and retry.", err=True)
+        sys.exit(1)
     except Exception as exc:
         click.echo(f"Unexpected error during connect: {exc}", err=True)
         sys.exit(1)
 
+    # Post-connect block: always close the session, even if read fails (D-03)
     try:
         binary_preset = session.read_current_preset()
+    except DeviceLostError:
+        # D-03: device disconnected during preset read
+        click.echo("Device disconnected — reconnect your QC and retry.", err=True)
+        sys.exit(1)
     except TimeoutError as exc:
         click.echo(f"Device timeout: {exc}", err=True)
-        session.close()
         sys.exit(1)
     except Exception as exc:
         click.echo(f"Unexpected error reading preset: {exc}", err=True)
-        session.close()
         sys.exit(1)
     finally:
+        # Always close the session — prevents leaving the USB session open (D-03)
         session.close()
 
     # Decode the binary preset into a PresetGraph
