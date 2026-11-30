@@ -3,15 +3,15 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
 status: in_progress
-stopped_at: 01-02-PLAN.md checkpoint:human-verify (2026-11-30)
-last_updated: "2026-11-30T09:34:00.000Z"
-last_activity: 2026-11-30 — Plan 01-02 complete; walking skeleton built, awaiting hardware verification
+stopped_at: 01-03-PLAN.md complete (2026-11-30)
+last_updated: "2026-11-30T09:44:44.000Z"
+last_activity: 2026-11-30 — Plan 01-03 complete; transport hardened with write-lock + RX thread + DeviceLostError; 29 offline tests passing
 progress:
   total_phases: 5
   completed_phases: 0
   total_plans: 1
-  completed_plans: 2
-  percent: 4
+  completed_plans: 3
+  percent: 5
 ---
 
 # Project State
@@ -26,9 +26,9 @@ See: .planning/PROJECT.md (updated 2026-11-29)
 ## Current Position
 
 Phase: 1 of 5 (Protocol Foundation)
-Plan: 2 of 6 in current phase (01-02 at checkpoint:human-verify)
-Status: In progress — awaiting hardware verification of walking skeleton
-Last activity: 2026-11-30 — Plan 01-02 complete; walking skeleton built (HIDTransport + 4-step handshake + ProtobufCodec + qc read)
+Plan: 3 of 6 in current phase (01-03 complete)
+Status: In progress — 01-04 (KeepAlive + alive()) is next
+Last activity: 2026-11-30 — Plan 01-03 complete; transport hardened (write-lock, RX thread, DeviceLostError); 29 offline tests passing
 
 Progress: [█░░░░░░░░░] 4%
 
@@ -36,19 +36,19 @@ Progress: [█░░░░░░░░░] 4%
 
 **Velocity:**
 
-- Total plans completed: 2
-- Average duration: 16 min
-- Total execution time: 32 min
+- Total plans completed: 3
+- Average duration: 14 min
+- Total execution time: 42 min
 
 **By Phase:**
 
 | Phase | Plans | Total | Avg/Plan |
 |-------|-------|-------|----------|
-| 1. Protocol Foundation | 2 | 32 min | 16 min |
+| 1. Protocol Foundation | 3 | 42 min | 14 min |
 
 **Recent Trend:**
 
-- Last 5 plans: 01-01 (25 min), 01-02 (7 min)
+- Last 5 plans: 01-01 (25 min), 01-02 (7 min), 01-03 (10 min)
 - Trend: —
 
 *Updated after each plan completion*
@@ -69,6 +69,9 @@ Recent decisions affecting current work:
 - 01-02: IOHIDManagerRegisterDeviceMatchingCallback replaces CopyMatchingDevices — macOS 15 Sequoia does not expose CopyMatchingDevices in the IOKit stub; callback-based enumeration is the correct modern approach
 - 01-02: MessageAction.READ=3 (not 0) — plan interfaces section had incorrect enum value; symbolic constants used throughout
 - 01-02: ProtobufCodec.encode raises NotImplementedError — gate preventing premature round-trip test use; full encode in Plan 05
+- 01-03: DeviceLostError as queue sentinel pattern — RX thread puts error into queue; surfaced at recv_queue_get call site (not raised in RX thread)
+- 01-03: queue.Queue replaces bare list for _recv_queue — thread-safe put/get without explicit locking; Queue.Empty on timeout is the natural protocol
+- 01-03: ctypes mock test scaffolding — ctypes.c_void_p(0) required (not MagicMock) for globals used with ctypes.addressof()
 
 ### Pending Todos
 
@@ -87,6 +90,6 @@ None yet.
 
 ## Session Continuity
 
-Last session: 2026-11-30T09:34:00.000Z
-Stopped at: Plan 01-02 checkpoint:human-verify — walking skeleton built, awaiting hardware test
-Resume file: .planning/phases/01-protocol-foundation/01-03-PLAN.md (after hardware verification)
+Last session: 2026-11-30T09:44:44.000Z
+Stopped at: Plan 01-03 complete — transport hardened, 29 offline tests passing
+Resume file: .planning/phases/01-protocol-foundation/01-04-PLAN.md
