@@ -75,12 +75,17 @@ class FrameCodec:
             reports: List of 129-byte bytes objects from the HID device.
                      Reports must be in order. Accumulation stops at FLAG_LAST.
 
+        Raises:
+            ValueError: If FLAG_FIRST is set on a non-first report (mid-stream
+                        reset detection — indicates a corrupted or dropped message).
+
         Returns:
             Tuple of (message_type: int, payload: bytes).
             If the payload starts with gzip magic bytes (0x1f 0x8b),
             it is automatically decompressed.
         """
         body = bytearray()
+        is_first_report = True
 
         for report in reports:
             if len(report) < 3:
@@ -90,6 +95,16 @@ class FrameCodec:
             # Index 2: flags byte
             data_len = report[1]
             flags = report[2]
+
+            # T-03-01: mid-stream FLAG_FIRST reset detection
+            if (flags & FLAG_FIRST) and not is_first_report:
+                raise ValueError(
+                    "Unexpected FLAG_FIRST mid-stream — previous message was not "
+                    "completed. Session state may be corrupted."
+                )
+
+            is_first_report = False
+
             # Data bytes start at index 3
             chunk = report[3 : 3 + data_len]
             body.extend(chunk)
@@ -106,8 +121,51 @@ class FrameCodec:
         # First 4 bytes of trailer = message_type uint32 LE
         message_type = struct.unpack("<I", trailer[:4])[0]
 
-        # Decompress if gzip magic bytes present
+        # Decompress if gzip magic bytes present (magic bytes 0x1f 0x8b)
         if payload[:2] == b"\x1f\x8b":
             payload = gzip.decompress(payload)
 
         return (message_type, payload)
+
+    @staticmethod
+    def decode_single_report(report: bytes) -> dict:
+        """Parse one 129-byte report into a structured dict.
+
+        Used by the RX thread to accumulate reports incrementally without
+        buffering full report lists.
+
+        Args:
+            report: A single 129-byte HID input report.
+
+        Returns:
+            Dict with keys:
+                report_id  (int): The report-ID byte (index 0).
+                data_len   (int): Number of valid data bytes in this chunk.
+                flags      (int): Raw flags byte.
+                data      (bytes): The actual data bytes (data_len bytes).
+                is_first  (bool): True if FLAG_FIRST is set.
+                is_last   (bool): True if FLAG_LAST is set.
+        """
+        if len(report) < 3:
+            return {
+                "report_id": 0,
+                "data_len": 0,
+                "flags": 0,
+                "data": b"",
+                "is_first": False,
+                "is_last": False,
+            }
+
+        report_id = report[0]
+        data_len = report[1]
+        flags = report[2]
+        data = bytes(report[3 : 3 + data_len])
+
+        return {
+            "report_id": report_id,
+            "data_len": data_len,
+            "flags": flags,
+            "data": data,
+            "is_first": bool(flags & FLAG_FIRST),
+            "is_last": bool(flags & FLAG_LAST),
+        }
