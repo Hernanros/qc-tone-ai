@@ -219,6 +219,12 @@ def _load_frameworks():
         ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p
     ]
 
+    # IOHIDDeviceUnscheduleFromRunLoop(device, runLoop, runLoopMode)
+    iokit.IOHIDDeviceUnscheduleFromRunLoop.restype = None
+    iokit.IOHIDDeviceUnscheduleFromRunLoop.argtypes = [
+        ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p
+    ]
+
     # Assign globals
     _iokit = iokit
     _cf = cf
@@ -409,10 +415,9 @@ class HIDTransport:
         # 9. Register input report callback for recv()
         self._register_input_callback()
 
-        # 10. Schedule device with run loop for async input delivery
-        _iokit.IOHIDDeviceScheduleWithRunLoop(
-            device_ref, run_loop, _kCFRunLoopDefaultMode
-        )
+        # 10. Device scheduling for input is done inside _rx_loop on the RX thread's
+        # run loop. Scheduling here on the main thread's run loop would mean callbacks
+        # are delivered to a run loop the RX thread never pumps.
 
         logger.debug(
             "HIDTransport: device opened (VID=0x%04X PID=0x%04X)",
@@ -513,7 +518,13 @@ class HIDTransport:
         """
         poll_timeout = 0.100  # 100ms per iteration
 
-        while self._rx_running:
+        # Schedule device on THIS thread's run loop so callbacks are delivered here.
+        rx_run_loop = _cf.CFRunLoopGetCurrent()
+        _iokit.IOHIDDeviceScheduleWithRunLoop(
+            self._device_ref, rx_run_loop, _kCFRunLoopDefaultMode
+        )
+        try:
+          while self._rx_running:
             try:
                 prev_qsize = self._recv_queue.qsize()
 
@@ -531,7 +542,7 @@ class HIDTransport:
                 else:
                     # No new report in this window — potential device loss
                     self._consecutive_recv_failures += 1
-                    if self._consecutive_recv_failures >= 2:
+                    if self._consecutive_recv_failures >= 30:  # 3s of silence = lost
                         sentinel = DeviceLostError(
                             "Device disconnected — reconnect your QC and retry."
                         )
@@ -546,6 +557,10 @@ class HIDTransport:
             except Exception as exc:
                 # T-03-02: never let an exception propagate out of _rx_loop
                 logger.debug("HIDTransport._rx_loop: exception suppressed: %s", exc)
+        finally:
+            _iokit.IOHIDDeviceUnscheduleFromRunLoop(
+                self._device_ref, rx_run_loop, _kCFRunLoopDefaultMode
+            )
 
     def recv_queue_get(self, timeout: float) -> bytes:
         """Get the next item from the receive queue.

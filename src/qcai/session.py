@@ -186,15 +186,8 @@ class SessionManager:
         self._send_message(_MSG_MODEL_REPO, model_repo_read)
         logger.debug("SessionManager: step 5 — ModelRepo READ sent")
 
-        try:
-            _model_repo_reply = self._recv_message(
-                expected_type=_MSG_MODEL_REPO,
-                timeout=15.0,
-            )
-            logger.debug("SessionManager: step 5 — ModelRepo reply received")
-        except TimeoutError:
-            logger.warning("SessionManager: step 5 — ModelRepo READ timed out")
-            # Continue — settle time still needed
+        # Fire-and-forget: device responds with various push types (RecallPreset, Grid,
+        # etc.) rather than a type-51 reply. The settle sleep below lets pushes arrive.
 
         # Post-handshake settle time (RESEARCH.md Pattern 4:
         # "2 seconds minimum before issuing commands")
