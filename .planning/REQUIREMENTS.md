@@ -10,8 +10,8 @@
 - [ ] **PROT-01**: System establishes exclusive USB-HID session with the Quad Cortex (VID 0x152A / PID 0x880A, interface 5) on startup
 - [ ] **PROT-02**: System maintains a 200ms KeepAlive heartbeat to prevent session drop
 - [ ] **PROT-03**: System detects when Cortex Control is already holding the USB session and surfaces a human-readable error ("Quit Cortex Control first")
-- [ ] **PROT-04**: System can read the current preset from the device as a decoded PresetGraph
-- [ ] **PROT-05**: System can write a PresetGraph to the device as a valid binary protobuf preset
+- [x] **PROT-04**: System can read the current preset from the device as a decoded PresetGraph
+- [x] **PROT-05**: System can write a PresetGraph to the device as a valid binary protobuf preset
 
 ### Knowledge Base
 
@@ -86,8 +86,8 @@ Which phases cover which requirements. Updated during roadmap creation.
 | PROT-01 | Phase 1 | Pending |
 | PROT-02 | Phase 1 | Pending |
 | PROT-03 | Phase 1 | Pending |
-| PROT-04 | Phase 1 | Pending |
-| PROT-05 | Phase 1 | Pending |
+| PROT-04 | Phase 1 | Complete (01-05) |
+| PROT-05 | Phase 1 | Complete (01-05) |
 | KB-01 | Phase 2 | Pending |
 | KB-02 | Phase 2 | Pending |
 | KB-03 | Phase 2 | Pending |

@@ -3,15 +3,15 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
 status: in_progress
-stopped_at: 01-04-PLAN.md complete (2026-11-30)
-last_updated: "2026-11-30T09:50:51.000Z"
-last_activity: 2026-11-30 — Plan 01-04 complete; full 5-step handshake, KeepAlive thread, alive() probe, D-03 disconnect; 49 offline tests passing
+stopped_at: 01-05-PLAN.md complete (2026-11-30)
+last_updated: "2026-11-30T10:00:00.000Z"
+last_activity: 2026-11-30 — Plan 01-05 complete; full ProtobufCodec decode+encode with absent-field safety (Pitfall 9); 81 offline tests passing
 progress:
   total_phases: 5
   completed_phases: 0
   total_plans: 1
-  completed_plans: 4
-  percent: 7
+  completed_plans: 5
+  percent: 8
 ---
 
 # Project State
@@ -26,9 +26,9 @@ See: .planning/PROJECT.md (updated 2026-11-29)
 ## Current Position
 
 Phase: 1 of 5 (Protocol Foundation)
-Plan: 4 of 6 in current phase (01-04 complete)
-Status: In progress — 01-05 (Codec: BinaryPreset↔PresetGraph) is next
-Last activity: 2026-11-30 — Plan 01-04 complete; full 5-step handshake, KeepAlive thread, alive() probe, D-03; 49 offline tests passing
+Plan: 5 of 6 in current phase (01-05 complete)
+Status: In progress — 01-06 (CLI + Tests: human-readable block summary, write_preset, round-trip gate) is next
+Last activity: 2026-11-30 — Plan 01-05 complete; full ProtobufCodec decode+encode, absent-field safety, 32 codec tests; 81 offline tests passing
 
 Progress: [█░░░░░░░░░] 7%
 
@@ -44,11 +44,11 @@ Progress: [█░░░░░░░░░] 7%
 
 | Phase | Plans | Total | Avg/Plan |
 |-------|-------|-------|----------|
-| 1. Protocol Foundation | 4 | 48 min | 12 min |
+| 1. Protocol Foundation | 5 | 56 min | 11 min |
 
 **Recent Trend:**
 
-- Last 5 plans: 01-01 (25 min), 01-02 (7 min), 01-03 (10 min), 01-04 (6 min)
+- Last 5 plans: 01-01 (25 min), 01-02 (7 min), 01-03 (10 min), 01-04 (6 min), 01-05 (8 min)
 - Trend: —
 
 *Updated after each plan completion*
@@ -76,6 +76,9 @@ Recent decisions affecting current work:
 - 01-04: _MSG_CLASS_MAP dispatch dict — maps CortexMessageType → proto class; unknown types skipped (T-04-02)
 - 01-04: threading.Event.wait(0.200) for KeepAlive — interruptible; stop_event.set() wakes it immediately (unlike time.sleep)
 - 01-04: close() stop_event.set() before join — threading contract from RESEARCH.md; event signals loop exit cleanly
+- 01-05: encode sets scalar fields only when non-default — round-trip-stable minimal wire bytes; no defaults injection (CLAUDE.md ProtobufCodec-is-pure)
+- 01-05: decode_bytes as separate static method — separates I/O-adjacent bytes parsing from pure proto-to-graph decode(); decode() remains testable with synthetic BinaryPreset objects
+- 01-05: scope=module for fake_binary_preset fixture — immutable proto object; avoids rebuilding per test
 
 ### Pending Todos
 
@@ -94,6 +97,6 @@ None yet.
 
 ## Session Continuity
 
-Last session: 2026-11-30T09:50:51.000Z
-Stopped at: Plan 01-04 complete — full 5-step handshake, KeepAlive thread, alive() probe, 49 offline tests passing
-Resume file: .planning/phases/01-protocol-foundation/01-05-PLAN.md
+Last session: 2026-11-30T10:00:00.000Z
+Stopped at: Plan 01-05 complete — full ProtobufCodec decode+encode, absent-field safety (Pitfall 9), 81 offline tests passing
+Resume file: .planning/phases/01-protocol-foundation/01-06-PLAN.md

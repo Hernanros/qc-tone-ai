@@ -37,7 +37,7 @@ Plans:
 - [x] 01-02-PLAN.md — Walking Skeleton: ctypes IOKit open, 4-step handshake, codec skeleton, one-line qc read
 - [x] 01-03-PLAN.md — Full Transport: write-lock, RX daemon thread, multi-report framing, framing+transport tests
 - [x] 01-04-PLAN.md — Session Management: 5-step handshake, KeepAlive thread, alive() probe, D-03 disconnect
-- [ ] 01-05-PLAN.md — Codec: full BinaryPreset↔PresetGraph encode/decode, None-safe field handling
+- [x] 01-05-PLAN.md — Codec: full BinaryPreset↔PresetGraph encode/decode, None-safe field handling
 - [ ] 01-06-PLAN.md — CLI + Tests: human-readable block summary (D-05), write_preset, round-trip gate test
 
 ### Phase 2: Knowledge Base
@@ -100,7 +100,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
-| 1. Protocol Foundation | 4/6 | In progress | - |
+| 1. Protocol Foundation | 5/6 | In progress | - |
 | 2. Knowledge Base | 0/TBD | Not started | - |
 | 3. AI Generation | 0/TBD | Not started | - |
 | 4. Cortex Cloud | 0/TBD | Not started | - |
