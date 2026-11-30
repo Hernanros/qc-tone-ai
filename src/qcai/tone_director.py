@@ -9,6 +9,10 @@ Security (T-03-06): tool_choice forces structured output — free-text LLM
 content is ignored; only tool_use.input is consumed.
 
 Wave 1 scope: full Anthropic tool_use implementation.
+Wave 2 scope (plan 03-03): 3-retry loop with structured error feedback (T-03-08).
+  - Hard retry cap at 3 (T-03-08: no infinite loop, no retry storm).
+  - generate() raises GenerationError after 3 failures — no partial push (D-11).
+  - generate() is restricted to returning a ToneSpec only (D-11).
 """
 
 from __future__ import annotations
@@ -23,9 +27,13 @@ from qcai.errors import GenerationError
 
 if TYPE_CHECKING:
     from qcai.catalog import BlockCatalog
+    from qcai.block_planner import BlockPlanner
 
 # T-03-07: pinned to haiku — sonnet and opus return HTTP 400 for forced tool_choice.
 TONE_DIRECTOR_MODEL = "claude-haiku-4-5-20251001"
+
+# T-03-08: hard cap at 3 retries — no retry storm possible.
+MAX_RETRIES = 3
 
 
 class ToneDirector:
@@ -113,28 +121,45 @@ class ToneDirector:
             f"Typical tones: {', '.join(artist_profile.typical_tones)}"
         )
 
-    def generate(self, prompt: str, catalog: "BlockCatalog", artist_profile=None) -> ToneSpec:
-        """Generate a ToneSpec from a natural-language prompt via Anthropic tool_use.
+    def _single_attempt(
+        self,
+        prompt: str,
+        catalog: "BlockCatalog",
+        artist_profile,
+        prior_violations: list[str] | None,
+    ) -> ToneSpec:
+        """Execute one API call and return a ToneSpec.
 
-        Makes a single API call with tool_choice forcing the generate_tone_spec tool.
-        No retry logic (Wave 2 adds the retry loop in plan 03-03).
+        If prior_violations is not None (i.e. this is a retry), structured
+        feedback is appended to the user message so the model can correct
+        itself (T-03-08 structured feedback).
 
         Args:
             prompt: Natural-language tone description.
             catalog: BlockCatalog providing the full block enum for the system prompt.
-            artist_profile: Optional ArtistProfile to bias generation (pre-resolved by caller).
+            artist_profile: Optional ArtistProfile to bias generation.
+            prior_violations: Violations from the previous attempt, or None for
+                              the first attempt.
 
         Returns:
-            ToneSpec constructed from tool_use.input (already a dict — never decoded twice).
+            ToneSpec constructed from tool_use.input.
 
         Raises:
             GenerationError: stop_reason is not "tool_use" or no tool_use block found.
-
-        Security (T-03-06): tool_choice={"type":"tool","name":"generate_tone_spec"}
-            forces structured output. Free-text LLM content is never consumed.
         """
         system = self._build_system_prompt(catalog)
         user_msg = self._build_user_message(prompt, artist_profile)
+
+        # Structured feedback on retry: tell the model what went wrong (T-03-08)
+        if prior_violations is not None:
+            feedback = (
+                "\n\n## Previous Attempt Validation Errors\n"
+                "The previous output failed structural validation:\n- "
+                + "\n- ".join(prior_violations)
+                + "\n\nRegenerate the ToneSpec correcting these issues."
+            )
+            user_msg = user_msg + feedback
+
         tool_def = {
             "name": "generate_tone_spec",
             "description": "Emit a complete ToneSpec for a Quad Cortex preset.",
@@ -160,3 +185,56 @@ class ToneDirector:
         # tool_block.input is already a dict (SDK decodes it) — consume directly
         tool_input = tool_block.input
         return ToneSpec.from_dict(tool_input)
+
+    def generate(
+        self,
+        prompt: str,
+        catalog: "BlockCatalog",
+        planner: "BlockPlanner",
+        artist_profile=None,
+    ) -> ToneSpec:
+        """Generate a structurally validated ToneSpec via Anthropic tool_use.
+
+        Retries up to MAX_RETRIES (3) times on structural validation failure.
+        Structured feedback from prior violations is injected into the user
+        message on each retry so the model can self-correct.
+
+        CRITICAL — D-11 (no partial push): This method NEVER calls
+        any codec, transport, or cloud-layer methods. It only returns a
+        validated ToneSpec or raises GenerationError. The CLI wires
+        the preset-to-device path (plan 03-04).
+
+        Args:
+            prompt: Natural-language tone description.
+            catalog: BlockCatalog providing the full block enum for the system prompt.
+            planner: BlockPlanner instance used to run validate_structure() on
+                     each generated ToneSpec.
+            artist_profile: Optional ArtistProfile to bias generation.
+
+        Returns:
+            ToneSpec that passed validate_structure() (empty violations list).
+
+        Raises:
+            GenerationError: All MAX_RETRIES attempts produced structurally
+                             invalid ToneSpecs. .last_attempt_errors contains
+                             every collected violation string.
+
+        Security (T-03-06): tool_choice forces structured output.
+        Security (T-03-08): Hard cap at MAX_RETRIES=3 — no retry storm.
+        """
+        all_attempt_errors: list[list[str]] = []
+
+        for _attempt in range(MAX_RETRIES):
+            prior = all_attempt_errors[-1] if all_attempt_errors else None
+            spec = self._single_attempt(prompt, catalog, artist_profile, prior)
+            violations = planner.validate_structure(spec)
+            if not violations:
+                return spec  # success — first valid ToneSpec wins
+            all_attempt_errors.append(violations)
+
+        # All retries exhausted — flatten all violation strings and raise
+        flat_errors = [v for attempt_errs in all_attempt_errors for v in attempt_errs]
+        raise GenerationError(
+            f"Generation failed after {MAX_RETRIES} attempts",
+            last_attempt_errors=flat_errors,
+        )

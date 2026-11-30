@@ -12,6 +12,8 @@ pedal wiring, and stomp assignment construction.
 Wave 2 scope (plan 03-03): validate_structure() structural checks and retry loop.
 """
 
+import collections
+
 from qcai.tone_spec import ToneSpec
 from qcai.models import PresetGraph, BlockGraph, ChainGraph, ParamGraph, StompAssignment
 from qcai.errors import ValidationError, BlockNotFoundError
@@ -174,12 +176,45 @@ class BlockPlanner:
         return graph
 
     def validate_structure(self, spec: ToneSpec) -> list[str]:
-        """Validate a ToneSpec structure and return a list of violations.
+        """Validate a ToneSpec structure per D-13 and return a list of violations.
 
-        Note:
-            Implemented in Wave 2 (plan 03-03).
+        Rules enforced (D-13):
+            1. amp_hash must be set (not 0 or None)
+            2. cab_hash must be set (not 0 or None)
+            3. No two effects may share the same .category
+
+        Does NOT short-circuit — all violations are collected and returned.
+
+        Args:
+            spec: ToneSpec to validate.
+
+        Returns:
+            List of violation strings. Empty list means the spec is valid.
         """
-        raise NotImplementedError("Implemented in Wave 2 (plan 03-03)")
+        violations = []
+
+        # Rule 1: amp_hash must be set (D-13)
+        if spec.amp_hash in (0, None):
+            violations.append(
+                "ToneSpec missing amp block (amp_hash must be set)"
+            )
+
+        # Rule 2: cab_hash must be set (D-13)
+        if spec.cab_hash in (0, None):
+            violations.append(
+                "ToneSpec missing cab block (cab_hash must be set)"
+            )
+
+        # Rule 3: no duplicate effect categories (D-13, T-03-10)
+        category_counts = collections.Counter(e.category for e in spec.effects)
+        for cat, count in category_counts.items():
+            if count > 1:
+                violations.append(
+                    f"Duplicate effect category '{cat}' appears {count} times "
+                    f"(D-13 forbids duplicates)"
+                )
+
+        return violations
 
 
 def _slot_to_column(block_slot) -> int:
