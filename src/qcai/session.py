@@ -63,6 +63,8 @@ _ACTION_UPDATE = pa.MessageAction.UPDATE  # 1
 _KEEPALIVE_INTERVAL = 0.200  # 200ms
 
 # Lookup dict for _recv_message: maps CortexMessageType → proto class
+_MSG_GRID = pa.CortexMessageType.Grid  # 1 — device sends preset data as GridMessage
+
 _MSG_CLASS_MAP = {
     pa.CortexMessageType.Version: pa.VersionMessage,
     pa.CortexMessageType.Connection: pa.ConnectionMessage,
@@ -70,6 +72,7 @@ _MSG_CLASS_MAP = {
     pa.CortexMessageType.RecallPreset: pa.RecallPresetMessage,
     pa.CortexMessageType.KeepAlive: pa.KeepAliveMessage,
     pa.CortexMessageType.ResetCommsBuffers: pa.ResetCommsBuffersMessage,
+    pa.CortexMessageType.Grid: pa.GridMessage,
 }
 
 
@@ -102,6 +105,7 @@ class SessionManager:
         self._transport = transport if transport is not None else HIDTransport()
         self._stop_event = threading.Event()
         self._ka_thread: threading.Thread | None = None
+        self.model_repo_payload: bytes | None = None  # set by _handshake → _capture_model_repo_payload
 
     def connect(self) -> None:
         """Open device and run the full 5-step handshake.
@@ -193,6 +197,21 @@ class SessionManager:
         # "2 seconds minimum before issuing commands")
         logger.debug("SessionManager: settling 2.0s post-handshake")
         time.sleep(2.0)
+
+        # Capture ModelRepo payload during the settle window (plan 02-03).
+        # Drain queue looking for a ModelRepoMessage with non-empty model_repo_payload.
+        # Returns None if device did not push one — catalog seed will be deferred.
+        self.model_repo_payload = self._capture_model_repo_payload(timeout=5.0)
+        if self.model_repo_payload:
+            logger.debug(
+                "SessionManager: ModelRepo payload stored (%d bytes)",
+                len(self.model_repo_payload),
+            )
+        else:
+            logger.debug(
+                "SessionManager: no ModelRepo payload captured — catalog seed will be deferred"
+            )
+
         logger.debug("SessionManager: handshake complete (5 steps)")
 
     def _send_message(self, msg_type: int, proto_msg) -> None:
@@ -328,6 +347,101 @@ class SessionManager:
             # T-04-04: probe must NEVER raise — return False for any failure
             return False
 
+    def _capture_model_repo_payload(self, timeout: float = 5.0) -> bytes | None:
+        """Drain queue post-handshake looking for ModelRepoMessage with payload.
+
+        Called once immediately after the 2s settle in _handshake().
+        Returns raw model_repo_payload bytes if found, None if device did not
+        push one (payload is optional — catalog seed is deferred if absent).
+
+        Mirrors _recv_message but with key differences:
+          - does NOT raise TimeoutError (returns None on miss)
+          - accepts ANY message type; discards non-ModelRepo types
+          - stops at the FIRST ModelRepoMessage with non-empty model_repo_payload
+
+        Security (T-02-05): ParseFromString wrapped in except DecodeError: continue
+          — malformed device frames are silently skipped (never crash).
+        Security (T-02-06): deadline = time.monotonic() + timeout; loop exits when
+          remaining <= 0 — cannot run forever.
+
+        Args:
+            timeout: Maximum wait in seconds (default 5.0).
+
+        Returns:
+            bytes of model_repo_payload if captured; None on timeout.
+        """
+        deadline = time.monotonic() + timeout
+        pending_reports: list[bytes] = []
+
+        while True:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                logger.debug(
+                    "SessionManager: ModelRepo payload not received within %.1fs",
+                    timeout,
+                )
+                return None
+
+            per_call_timeout = min(0.5, remaining)
+
+            try:
+                report = self._transport.recv_queue_get(timeout=per_call_timeout)
+            except queue.Empty:
+                continue
+            # DeviceLostError propagates — same as _recv_message
+
+            pending_reports.append(report)
+
+            parsed = FrameCodec.decode_single_report(report)
+            if not parsed["is_last"]:
+                continue
+
+            # Full message received — decode it
+            try:
+                msg_type, payload = FrameCodec.decode_reports(pending_reports)
+            except Exception as exc:
+                logger.debug(
+                    "SessionManager: frame decode error in capture: %s", exc
+                )
+                pending_reports = []
+                continue
+
+            pending_reports = []
+
+            # Discard non-ModelRepo message types (loop continues)
+            if msg_type != _MSG_MODEL_REPO:
+                logger.debug(
+                    "SessionManager: capture — skipping msg_type=%d", msg_type
+                )
+                continue
+
+            proto_class = _MSG_CLASS_MAP.get(msg_type)
+            if proto_class is None:
+                continue
+
+            msg = proto_class()
+            try:
+                msg.ParseFromString(payload)
+            except DecodeError as exc:
+                # T-02-05: skip malformed protobuf — never crash
+                logger.debug(
+                    "SessionManager: DecodeError on ModelRepoMessage in capture: %s", exc
+                )
+                continue
+
+            if msg.model_repo_payload:
+                logger.debug(
+                    "SessionManager: ModelRepo payload captured (%d bytes)",
+                    len(msg.model_repo_payload),
+                )
+                return bytes(msg.model_repo_payload)
+
+            # Empty model_repo_payload field — keep draining
+            logger.debug(
+                "SessionManager: ModelRepoMessage received but model_repo_payload is empty"
+            )
+            continue
+
     def _keepalive_loop(self) -> None:
         """KeepAlive daemon thread: fires every 200ms (PROT-02).
 
@@ -369,12 +483,11 @@ class SessionManager:
         """
         from qcai.proto import Preset_pb2 as p
 
-        # Send RecallPreset READ request
+        # Send RecallPreset READ request — device responds with RecallPresetMessage (type 15)
         recall_msg = pa.RecallPresetMessage(action=_ACTION_READ)
         self._send_message(_MSG_RECALL_PRESET, recall_msg)
         logger.debug("SessionManager: RecallPreset READ sent")
 
-        # Wait for RecallPreset broadcast from device
         reply = self._recv_message(
             expected_type=_MSG_RECALL_PRESET,
             timeout=15.0,
@@ -401,8 +514,9 @@ class SessionManager:
         from qcai.codec import ProtobufCodec
         from qcai.proto import Preset_pb2
 
-        # D-04: probe liveness before every substantive write (T-06-01 mitigation)
-        if not self.alive():
+        # D-04: probe liveness before every substantive write (T-06-01 mitigation).
+        # Use 2.0s timeout: queue backlog from prior reads may delay the Version reply.
+        if not self.alive(timeout=2.0):
             raise DeviceLostError("Device disconnected — reconnect your QC and retry.")
 
         # Encode PresetGraph → raw protobuf bytes
