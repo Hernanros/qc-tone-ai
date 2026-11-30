@@ -23,6 +23,7 @@ Source: derived from pyquadcortex/pyquadcortex/protocol/session.py and
 import ctypes
 import ctypes.util
 import logging
+import queue
 import threading
 import time
 
@@ -276,9 +277,18 @@ class HIDTransport:
         self._device_ref = None
         self._manager_ref = None
         self._report_buffer = ctypes.create_string_buffer(_REPORT_SIZE)
-        self._recv_queue = []
-        self._recv_lock = threading.Lock()
+        # Thread-safe queue for incoming HID reports; also receives DeviceLostError
+        # sentinel when the RX thread detects two consecutive read failures.
+        self._recv_queue: queue.Queue = queue.Queue()
+        # Write lock: acquired around every IOHIDDeviceSetReport call.
+        # Ensures multi-report sequences from SessionManager and KeepAlive
+        # thread cannot interleave (T-03-03).
+        self._write_lock = threading.Lock()
         self._run_loop_ref = None
+        # RX thread state
+        self._rx_thread: threading.Thread | None = None
+        self._consecutive_recv_failures = 0
+        self._rx_running = False
         # Keep callback references alive to prevent GC
         self._match_callback_ref = None
         self._report_callback_ref = None
@@ -416,18 +426,27 @@ class HIDTransport:
         _cf.CFRelease(vid_val)
         _cf.CFRelease(pid_val)
 
+        # 11. Start the RX daemon thread to continuously read and queue reports
+        self._rx_running = True
+        self._rx_thread = threading.Thread(
+            target=self._rx_loop, name="qc-rx", daemon=True
+        )
+        self._rx_thread.start()
+
     def _register_input_callback(self):
-        """Register the IOKit input report callback to receive HID input reports."""
+        """Register the IOKit input report callback to receive HID input reports.
+
+        The callback puts raw report bytes into self._recv_queue (thread-safe).
+        The RX thread drains the queue and applies two-failure device-loss detection.
+        """
         recv_queue = self._recv_queue
-        recv_lock = self._recv_lock
 
         def _input_report_callback(context, result, sender, report_type,
                                    report_id, report, report_length):
             """Called by IOKit on the run loop thread when an input report arrives."""
             try:
                 data = bytes(ctypes.string_at(report, report_length))
-                with recv_lock:
-                    recv_queue.append(data)
+                recv_queue.put(data)
             except Exception as exc:
                 logger.debug("HIDTransport: input callback error: %s", exc)
 
@@ -445,9 +464,12 @@ class HIDTransport:
     def send(self, report: bytes) -> None:
         """Send a 129-byte HID output report to the device.
 
+        Acquires _write_lock before writing to prevent concurrent KeepAlive
+        and main-thread sends from interleaving (T-03-03: atomic multi-report).
+
         Write errors are ALWAYS swallowed. The QC stalls the status stage
         (kIOReturnError 0xE0005000) on EVERY healthy write — this is NORMAL.
-        Device loss is detected only via recv() failing.
+        Device loss is detected only via two consecutive recv failures.
 
         Args:
             report: 129-byte HID output report (report-ID byte + 128 body bytes).
@@ -457,13 +479,14 @@ class HIDTransport:
             return
 
         report_id = report[0]
-        ret = _iokit.IOHIDDeviceSetReport(
-            self._device_ref,
-            kIOHIDReportTypeOutput,
-            report_id,
-            report,
-            len(report),
-        )
+        with self._write_lock:
+            ret = _iokit.IOHIDDeviceSetReport(
+                self._device_ref,
+                kIOHIDReportTypeOutput,
+                report_id,
+                report,
+                len(report),
+            )
         # ALWAYS swallow — write stall 0xE0005000 is normal for the QC
         if ret != kIOReturnSuccess:
             logger.debug(
@@ -471,46 +494,85 @@ class HIDTransport:
                 ret,
             )
 
-    def recv(self, timeout_ms: int = 1000) -> bytes:
-        """Receive one HID input report from the device.
+    def _rx_loop(self) -> None:
+        """RX daemon thread: continuously pumps CFRunLoop to deliver input reports.
 
-        Pumps the CFRunLoop to deliver pending IOKit callbacks, then returns
-        the first queued report (or b"" on timeout).
+        Reports arrive via the input callback (_register_input_callback) which
+        puts them directly into self._recv_queue. This loop tracks consecutive
+        timeouts to detect device loss.
+
+        Device-loss detection (D-03):
+        - Each iteration tries to pump the run loop for 100ms.
+        - If no report arrives in a 100ms window, _consecutive_recv_failures increments.
+        - After 2 consecutive failures, a DeviceLostError sentinel is put in the
+          queue and the thread exits cleanly.
+        - Any report resets the counter to 0.
+
+        Thread safety: T-03-02 — the loop body is wrapped in try/except so decode
+        or callback errors never kill the thread unexpectedly.
+        """
+        poll_timeout = 0.100  # 100ms per iteration
+
+        while self._rx_running:
+            try:
+                prev_qsize = self._recv_queue.qsize()
+
+                # Pump the run loop to deliver pending IOKit input callbacks
+                _cf.CFRunLoopRunInMode(
+                    _kCFRunLoopDefaultMode,
+                    poll_timeout,
+                    False,  # don't return after first source — drain all
+                )
+
+                new_qsize = self._recv_queue.qsize()
+                if new_qsize > prev_qsize:
+                    # At least one report was delivered
+                    self._consecutive_recv_failures = 0
+                else:
+                    # No new report in this window — potential device loss
+                    self._consecutive_recv_failures += 1
+                    if self._consecutive_recv_failures >= 2:
+                        sentinel = DeviceLostError(
+                            "Device disconnected — reconnect your QC and retry."
+                        )
+                        self._recv_queue.put(sentinel)
+                        logger.debug(
+                            "HIDTransport: device loss detected after %d "
+                            "consecutive read timeouts; RX thread exiting",
+                            self._consecutive_recv_failures,
+                        )
+                        return
+
+            except Exception as exc:
+                # T-03-02: never let an exception propagate out of _rx_loop
+                logger.debug("HIDTransport._rx_loop: exception suppressed: %s", exc)
+
+    def recv_queue_get(self, timeout: float) -> bytes:
+        """Get the next item from the receive queue.
+
+        Called by SessionManager to retrieve decoded inbound messages.
 
         Args:
-            timeout_ms: Maximum wait in milliseconds.
+            timeout: Maximum wait in seconds.
 
         Returns:
-            Bytes of the input report, or b"" if no report arrived.
+            Bytes of the HID input report.
+
+        Raises:
+            DeviceLostError: If the RX thread placed a DeviceLostError sentinel
+                             in the queue (two consecutive read failures).
+            queue.Empty: If timeout elapses with no data.
         """
-        if not self._device_ref:
-            return b""
-
-        timeout_s = timeout_ms / 1000.0
-        deadline = time.monotonic() + timeout_s
-        poll_interval = 0.010  # 10ms run-loop slices
-
-        while time.monotonic() < deadline:
-            remaining = deadline - time.monotonic()
-            slice_s = min(poll_interval, remaining)
-            if slice_s <= 0:
-                break
-
-            # Pump run loop to deliver pending input callbacks
-            _cf.CFRunLoopRunInMode(
-                _kCFRunLoopDefaultMode,
-                slice_s,
-                True,  # returnAfterSourceHandled: return after first callback
-            )
-
-            with self._recv_lock:
-                if self._recv_queue:
-                    return self._recv_queue.pop(0)
-
-        return b""
+        item = self._recv_queue.get(timeout=timeout)
+        if isinstance(item, DeviceLostError):
+            raise item
+        return item
 
     def close(self) -> None:
         """Close the HID device and release resources."""
+        # Signal RX thread to stop
+        self._rx_running = False
+
         if self._device_ref is not None:
             _iokit.IOHIDDeviceClose(self._device_ref, kIOHIDOptionsTypeNone)
             logger.debug("HIDTransport: device closed")

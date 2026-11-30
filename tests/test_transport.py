@@ -103,9 +103,12 @@ class TestDeviceConflictError:
             transport_mod._iokit = mock_iokit
             transport_mod._cf = mock_cf
             # Patch _kCFRunLoopDefaultMode and dictionary callbacks
+            # _kCFTypeDictionaryKeyCallBacks is used with ctypes.addressof(),
+            # so it must be a ctypes Structure (not a MagicMock).
             transport_mod._kCFRunLoopDefaultMode = 0x6000
-            transport_mod._kCFTypeDictionaryKeyCallBacks = MagicMock()
-            transport_mod._kCFTypeDictionaryValueCallBacks = MagicMock()
+            import ctypes as _ctypes
+            transport_mod._kCFTypeDictionaryKeyCallBacks = _ctypes.c_void_p(0)
+            transport_mod._kCFTypeDictionaryValueCallBacks = _ctypes.c_void_p(0)
 
             t = HIDTransport()
             with pytest.raises(DeviceConflictError):
@@ -138,8 +141,9 @@ class TestDeviceConflictError:
             transport_mod._iokit = mock_iokit
             transport_mod._cf = mock_cf
             transport_mod._kCFRunLoopDefaultMode = 0x6000
-            transport_mod._kCFTypeDictionaryKeyCallBacks = MagicMock()
-            transport_mod._kCFTypeDictionaryValueCallBacks = MagicMock()
+            import ctypes as _ctypes
+            transport_mod._kCFTypeDictionaryKeyCallBacks = _ctypes.c_void_p(0)
+            transport_mod._kCFTypeDictionaryValueCallBacks = _ctypes.c_void_p(0)
 
             t = HIDTransport()
             with pytest.raises(DeviceConflictError) as exc_info:
