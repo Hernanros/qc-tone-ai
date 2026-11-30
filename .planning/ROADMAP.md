@@ -31,7 +31,14 @@ Decimal phases appear between their surrounding integers in numeric order.
   3. The 200ms KeepAlive heartbeat fires continuously — a session left idle for 60 seconds does not drop
   4. `qc read` dumps the currently loaded preset as a decoded PresetGraph (block names, parameter values visible)
   5. A PresetGraph read from the device can be re-encoded to binary and written back without corrupting the preset
-**Plans**: TBD
+**Plans**: 6 plans
+Plans:
+- [x] 01-01-PLAN.md — Bootstrap: pyproject.toml, src/qcai layout, proto vendoring, _pb2.py codegen
+- [ ] 01-02-PLAN.md — Walking Skeleton: ctypes IOKit open, 4-step handshake, codec skeleton, one-line qc read
+- [ ] 01-03-PLAN.md — Full Transport: write-lock, RX daemon thread, multi-report framing, framing+transport tests
+- [ ] 01-04-PLAN.md — Session Management: 5-step handshake, KeepAlive thread, alive() probe, D-03 disconnect
+- [ ] 01-05-PLAN.md — Codec: full BinaryPreset↔PresetGraph encode/decode, None-safe field handling
+- [ ] 01-06-PLAN.md — CLI + Tests: human-readable block summary (D-05), write_preset, round-trip gate test
 
 ### Phase 2: Knowledge Base
 **Goal**: The system has a queryable SQLite catalog of every factory block and all four Archetype plugins, plus an artist tone vocabulary
@@ -93,7 +100,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
-| 1. Protocol Foundation | 0/TBD | Not started | - |
+| 1. Protocol Foundation | 1/6 | In progress | - |
 | 2. Knowledge Base | 0/TBD | Not started | - |
 | 3. AI Generation | 0/TBD | Not started | - |
 | 4. Cortex Cloud | 0/TBD | Not started | - |
