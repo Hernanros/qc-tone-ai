@@ -389,3 +389,88 @@ class TestKeepAliveInterval:
 
         # After close, stop_event IS set
         assert session._stop_event.is_set()
+
+
+# ---------------------------------------------------------------------------
+# model_repo_payload attribute and _capture_model_repo_payload method
+# ---------------------------------------------------------------------------
+
+class TestModelRepoPayload:
+    """SessionManager.model_repo_payload attribute and capture method tests."""
+
+    def test_model_repo_payload_attribute_exists_on_init(self):
+        """__init__ sets model_repo_payload to None before connect()."""
+        transport = FakeSyncTransport()
+        session = SessionManager(transport=transport)
+        assert hasattr(session, "model_repo_payload")
+        assert session.model_repo_payload is None
+
+    def test_capture_returns_none_on_timeout(self):
+        """_capture_model_repo_payload returns None when no ModelRepo message arrives."""
+        transport = FakeSyncTransport()
+        session = SessionManager(transport=transport)
+        # No replies queued — should return None on timeout (not raise)
+        result = session._capture_model_repo_payload(timeout=0.05)
+        assert result is None
+
+    def test_capture_returns_none_does_not_raise(self):
+        """_capture_model_repo_payload never raises TimeoutError — returns None."""
+        transport = FakeSyncTransport()
+        session = SessionManager(transport=transport)
+        try:
+            result = session._capture_model_repo_payload(timeout=0.05)
+        except Exception as exc:
+            pytest.fail(f"_capture_model_repo_payload raised: {exc!r}")
+        assert result is None
+
+    def test_capture_discards_non_model_repo_messages(self):
+        """_capture_model_repo_payload discards non-ModelRepo message types."""
+        transport = FakeSyncTransport()
+        # Queue a KeepAlive message (wrong type) — should be discarded
+        ka_msg = pa.KeepAliveMessage(action=pa.MessageAction.UPDATE)
+        _queue_reply(transport, pa.CortexMessageType.KeepAlive, ka_msg)
+        # No ModelRepo follows — should time out and return None
+        session = SessionManager(transport=transport)
+        result = session._capture_model_repo_payload(timeout=0.05)
+        assert result is None
+
+    def test_capture_returns_bytes_when_model_repo_payload_found(self):
+        """_capture_model_repo_payload returns bytes when ModelRepoMessage arrives."""
+        transport = FakeSyncTransport()
+        # Build a ModelRepoMessage with a non-empty model_repo_payload
+        fake_payload = b"\x01\x02\x03\x04payload"
+        model_repo_msg = pa.ModelRepoMessage(
+            action=pa.MessageAction.READ,
+            model_repo_payload=fake_payload,
+        )
+        _queue_reply(transport, pa.CortexMessageType.ModelRepo, model_repo_msg)
+        session = SessionManager(transport=transport)
+        result = session._capture_model_repo_payload(timeout=1.0)
+        assert result is not None
+        assert isinstance(result, bytes)
+        assert result == fake_payload
+
+    def test_model_repo_payload_set_after_connect(self):
+        """After connect(), model_repo_payload is bytes or None (not unset)."""
+        transport = FakeSyncTransport()
+        # Pre-queue Version reply for step 2
+        version_reply = pa.VersionMessage(
+            action=pa.MessageAction.READ,
+            app_fw_version="4.0.1",
+        )
+        _queue_reply(transport, pa.CortexMessageType.Version, version_reply)
+        # Pre-queue ModelRepo reply for step 5
+        model_repo_reply = pa.ModelRepoMessage(action=pa.MessageAction.READ)
+        _queue_reply(transport, pa.CortexMessageType.ModelRepo, model_repo_reply)
+        # No ModelRepo payload queued during capture window → should be None
+
+        session = SessionManager(transport=transport)
+        import unittest.mock as mock
+        with mock.patch("time.sleep"):
+            session.connect()
+
+        # model_repo_payload is set (either bytes or None) — never raises, never unset
+        assert hasattr(session, "model_repo_payload")
+        # With no ModelRepo payload queued, it stays None
+        assert session.model_repo_payload is None
+        session.close()
