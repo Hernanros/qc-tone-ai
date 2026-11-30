@@ -7,6 +7,7 @@ Five phases, each delivering a vertical slice of the system. Phase 1 owns the US
 ## Phases
 
 **Phase Numbering:**
+
 - Integer phases (1, 2, 3): Planned milestone work
 - Decimal phases (2.1, 2.2): Urgent insertions (marked with INSERTED)
 
@@ -21,18 +22,22 @@ Decimal phases appear between their surrounding integers in numeric order.
 ## Phase Details
 
 ### Phase 1: Protocol Foundation
+
 **Goal**: The system owns the USB session, keeps it alive, and can read and write presets on the Quad Cortex
 **Mode:** mvp
 **Depends on**: Nothing (first phase)
 **Requirements**: PROT-01, PROT-02, PROT-03, PROT-04, PROT-05
 **Success Criteria** (what must be TRUE):
+
   1. Running the tool while Cortex Control is open prints "Quit Cortex Control first" and exits cleanly — no crash, no wedged handle
   2. The tool connects to the QC (VID 0x152A / PID 0x880A, interface 5) without Cortex Control running and holds the session for at least 30 seconds without drop
   3. The 200ms KeepAlive heartbeat fires continuously — a session left idle for 60 seconds does not drop
   4. `qc read` dumps the currently loaded preset as a decoded PresetGraph (block names, parameter values visible)
   5. A PresetGraph read from the device can be re-encoded to binary and written back without corrupting the preset
+
 **Plans**: 6 plans
 Plans:
+
 - [x] 01-01-PLAN.md — Bootstrap: pyproject.toml, src/qcai layout, proto vendoring, _pb2.py codegen
 - [x] 01-02-PLAN.md — Walking Skeleton: ctypes IOKit open, 4-step handshake, codec skeleton, one-line qc read
 - [x] 01-03-PLAN.md — Full Transport: write-lock, RX daemon thread, multi-report framing, framing+transport tests
@@ -41,72 +46,88 @@ Plans:
 - [x] 01-06-PLAN.md — CLI + Tests: human-readable block summary (D-05), write_preset, round-trip gate test
 
 ### Phase 2: Knowledge Base
+
 **Goal**: The system has a queryable SQLite catalog of every factory block and all four Archetype plugins, plus an artist tone vocabulary
 **Mode:** mvp
 **Depends on**: Phase 1
 **Requirements**: KB-01, KB-02, KB-03, KB-04, KB-05, KB-06
 **Success Criteria** (what must be TRUE):
+
   1. First run after a fresh device connection seeds the SQLite catalog — subsequent runs skip seeding and load instantly
   2. `catalog.lookup_by_category("amp")` returns results that include Archetype: Cory Wong, Tim Henson, Plini, and John Mayer blocks with their full parameter schemas
   3. Each Archetype plugin entry exposes preamp, power amp, cab, and effects parameters with correct names and value ranges
   4. The artist profile vocabulary covers at least 15 guitarists spanning clean, crunch, high-gain, ambient, and funk/R&B categories
   5. Catalog queries for a block ID that does not exist return a typed error — there is no silent None return
+
 **Plans**: 5 plans
 Plans:
 **Wave 1**
+
 - [x] 02-01-PLAN.md — Scaffold: errors.py, models.py dataclasses (ParamSpec, CatalogEntry, ArtistProfile), test stubs, fixture XML, hardware test skeleton
-- [ ] 02-02-PLAN.md — Parser: catalog_parser.py pure XML transform with two-pass clone resolution and symbolic bound handling *(blocked on 02-01)*
+- [x] 02-02-PLAN.md — Parser: catalog_parser.py pure XML transform with two-pass clone resolution and symbolic bound handling *(blocked on 02-01)*
 
 **Wave 2** *(blocked on Wave 1 completion)*
+
 - [ ] 02-03-PLAN.md — Catalog + Session: BlockCatalog SQLite manager + SessionManager ModelRepo payload capture *(blocked on 02-01, 02-02)*
 - [ ] 02-04-PLAN.md — Artists: ArtistProfiles manager + 15-entry artists.json covering all 5 tone categories *(blocked on 02-01)*
 
 **Wave 3** *(blocked on Wave 2 completion)*
+
 - [ ] 02-05-PLAN.md — Hardware gate: live device seed verification, Archetype presence, XML dump + wire-index confirmation *(blocked on 02-03, 02-04)*
 
 **Cross-cutting constraints:**
+
 - All SQL must use parameterized queries — no f-string formatting (enforced in 02-03, 02-04 acceptance criteria)
 - catalog_parser.py is pure — no I/O, no state, no side effects (02-02)
 - Idempotency key is `fw_version`, not payload hash (02-03)
 
 ### Phase 3: AI Generation
+
 **Goal**: Natural language descriptions produce valid, fully-configured QC presets that can be pushed to the device
 **Mode:** mvp
 **Depends on**: Phase 2
 **Requirements**: AIGEN-01, AIGEN-02, AIGEN-03, AIGEN-04, AIGEN-05, AIGEN-06
 **Success Criteria** (what must be TRUE):
+
   1. A prompt like "Fender-style clean with spring reverb and slight breakup" produces a preset that can be pushed to the device without protobuf errors
   2. Every block ID in a generated preset exists in the catalog — no hallucinated model names reach the USB write path
   3. Generated presets include an expression pedal assignment with a min/max sweep range appropriate to the tone (volume or wah)
   4. Generated presets include all 8 scenes with meaningful names and per-scene bypass states (Verse, Chorus, Lead, Heavy Lead, Ambient, Rhythm, Boost, Bypass)
   5. Generated presets include stomp footswitch assignments with logical block groupings (boost/OD, delay, reverb)
   6. Generated presets include global settings: input impedance, noise gate threshold, and output routing
+
 **Plans**: TBD
 **UI hint**: no
 
 ### Phase 4: Cortex Cloud
+
 **Goal**: Users can search Cortex Cloud, browse results, and download presets or captures to a local library for later use
 **Mode:** mvp
 **Depends on**: Phase 3
 **Requirements**: CLOUD-01, CLOUD-02, CLOUD-03, CLOUD-04
 **Success Criteria** (what must be TRUE):
+
   1. `qc search "plexi crunch"` returns a list of matching presets with name, author, rating, and block count — no USB device required
   2. A specific search result can be downloaded to a local library directory
   3. A downloaded cloud preset can be pushed to the device in a single command without manual file handling
   4. When Neural DSP's frontend selectors change and Cloud automation breaks, only the adapter layer needs updating — no changes to business logic
+
 **Plans**: TBD
 
 ### Phase 5: CLI & Integration
+
 **Goal**: All capabilities are accessible through a consistent, documented CLI surface with graceful teardown and reliable end-to-end operation
 **Mode:** mvp
 **Depends on**: Phase 4
 **Requirements**: CLI-01, CLI-02, CLI-03, CLI-04, CLI-05
 **Success Criteria** (what must be TRUE):
+
   1. `qc build "Plini ambient clean"` generates a preset and pushes it to the device in a single command with visible progress output
   2. `qc search "<query>"` displays Cloud results in a readable terminal format
   3. `qc push <file>` pushes a local preset file to the device
   4. `qc read` dumps the currently loaded device preset to stdout
   5. Pressing Ctrl+C at any point during any command releases the USB session cleanly — the device is never left in a wedged state
+
 **Plans**: TBD
 
 ## Progress
@@ -117,7 +138,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
 | 1. Protocol Foundation | 6/6 | Complete ✓ | 2026-11-30 — qc read ✓, round-trip ✓, 81 tests green |
-| 2. Knowledge Base | 1/5 | Executing — Wave 0 complete | 02-01 done 2026-11-30 |
+| 2. Knowledge Base | 2/5 | In Progress|  |
 | 3. AI Generation | 0/TBD | Not started | - |
 | 4. Cortex Cloud | 0/TBD | Not started | - |
 | 5. CLI & Integration | 0/TBD | Not started | - |

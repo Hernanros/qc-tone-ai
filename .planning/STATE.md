@@ -2,16 +2,16 @@
 gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
-status: "executing — Phase 2 plan 1 of 5 complete"
-stopped_at: Phase 2 Plan 02-01 complete — Wave 0 foundation (errors, models, stubs, fixture XML)
-last_updated: "2026-11-30T13:06:09Z"
-last_activity: 2026-11-30 — Phase 2 plan 02-01 executed; Wave 0 foundation complete
+status: executing — Phase 2 plan 2 of 5 complete
+stopped_at: Phase 2 Plan 02-02 complete — catalog_parser.py pure XML transform with clone resolution
+last_updated: "2026-11-30T13:12:48Z"
+last_activity: 2026-11-30
 progress:
   total_phases: 5
   completed_phases: 1
-  total_plans: 5
-  completed_plans: 1
-  percent: 23
+  total_plans: 11
+  completed_plans: 8
+  percent: 20
 ---
 
 # Project State
@@ -26,11 +26,11 @@ See: .planning/PROJECT.md (updated 2026-11-29)
 ## Current Position
 
 Phase: 2 of 5 (Knowledge Base)
-Plan: 1 of 5 complete — Wave 0 foundation done; Wave 1 plans 02-02 through 02-04 ready
-Status: executing — Phase 2 plan 1 of 5 complete
-Last activity: 2026-11-30 — Phase 2 plan 02-01 executed; errors.py, models.py dataclasses, Wave 0 test stubs
+Plan: 2 of 5 complete — catalog_parser.py pure XML transform with clone resolution done; Wave 1 plans 02-03 through 02-04 ready
+Status: executing — Phase 2 plan 2 of 5 complete
+Last activity: 2026-11-30 — Phase 2 plan 02-02 executed; catalog_parser.py with two-pass clone resolution
 
-Progress: [███░░░░░░░] 23%
+Progress: [███████░░░] 73%
 
 ## Performance Metrics
 
@@ -89,6 +89,9 @@ Recent decisions affecting current work:
 - 02-01: Wave 0 test stubs use module-level pytestmark skipif guard (not per-test) — cleaner collection output; stubs skip as a unit
 - 02-01: mini_payload fixture in test_catalog.py uses gzip+tar wrapping matching parse_model_repo_payload expected format — ready for plan 02-02 green phase
 - 02-01: test_catalog_hw.py imports BlockCatalog with try/except fallback to None — allows hardware skeleton to be collected and skipped before plan 02-03 ships
+- 02-02: _apply_replaces builds a param dict from parent params keyed on param_index; child params override by index — handles ModelRepo.xml child elements that only list overridden params
+- 02-02: gzip.decompress try/except OSError fallback — mirrors codec.py gzip magic bytes pattern; supports both gzip-compressed and already-decompressed payloads
+- 02-02: Archetype detection by artist name substring (not category or id) — matches RESEARCH.md Pattern 5 Assumption A5; confirmed by model_repo_mini.xml fixture
 
 ### Pending Todos
 
@@ -107,6 +110,6 @@ None yet.
 
 ## Session Continuity
 
-Last session: 2026-11-30T13:06:09Z
-Stopped at: Phase 2 Plan 02-01 complete — Wave 0 foundation (errors, models, stubs, fixture XML, hw skeleton)
-Resume file: .planning/phases/02-knowledge-base/02-02-PLAN.md (Wave 1 — catalog_parser)
+Last session: 2026-11-30T13:12:48Z
+Stopped at: Phase 2 Plan 02-02 complete — catalog_parser.py pure XML transform with clone resolution
+Resume file: .planning/phases/02-knowledge-base/02-03-PLAN.md

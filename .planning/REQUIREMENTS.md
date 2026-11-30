@@ -15,7 +15,7 @@
 
 ### Knowledge Base
 
-- [ ] **KB-01**: System seeds a SQLite block catalog from the live device on first run, capturing all factory amps, cabs, and effects with their parameter schemas
+- [x] **KB-01**: System seeds a SQLite block catalog from the live device on first run, capturing all factory amps, cabs, and effects with their parameter schemas
 - [ ] **KB-02**: System includes Archetype: Cory Wong as a first-class block type with full parameter schema (preamp, power amp, cab, effects)
 - [ ] **KB-03**: System includes Archetype: Tim Henson as a first-class block type with full parameter schema
 - [ ] **KB-04**: System includes Archetype: Plini as a first-class block type with full parameter schema
@@ -88,7 +88,7 @@ Which phases cover which requirements. Updated during roadmap creation.
 | PROT-03 | Phase 1 | Pending |
 | PROT-04 | Phase 1 | Complete (01-05) |
 | PROT-05 | Phase 1 | Complete (01-05) |
-| KB-01 | Phase 2 | Pending |
+| KB-01 | Phase 2 | Complete |
 | KB-02 | Phase 2 | Pending |
 | KB-03 | Phase 2 | Pending |
 | KB-04 | Phase 2 | Pending |
@@ -111,6 +111,7 @@ Which phases cover which requirements. Updated during roadmap creation.
 | CLI-05 | Phase 5 | Pending |
 
 **Coverage:**
+
 - v1 requirements: 25 total
 - Mapped to phases: 25
 - Unmapped: 0 ✓
