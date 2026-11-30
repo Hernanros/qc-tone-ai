@@ -499,18 +499,31 @@ class SessionManager:
         )
         return reply.preset
 
-    def write_preset(self, graph) -> None:
+    def write_preset(self, graph, slot: int = 0) -> None:
         """Write a PresetGraph back to the device.
 
         Per D-04: calls alive() first — raises DeviceLostError if device is gone.
         Does NOT read back after writing (Pitfall 4 — read-after-write stale values).
 
+        Security (T-03-11): slot is bounds-checked before any device write.
+        A negative or out-of-range slot raises ValueError at the entry point
+        rather than passing untrusted data to the transport layer.
+
         Args:
             graph: PresetGraph instance to write.
+            slot: Preset slot number on the device (0-255). Defaults to 0.
+                  Callers such as AIBankManager pass the allocated bank slot
+                  (48-63 for banks G/H). Full slot routing (SetlistPosition)
+                  is wired by the CLI in plan 03-04.
 
         Raises:
+            ValueError: If slot is not in the range 0-255 (T-03-11).
             DeviceLostError: If alive() probe returns False (device disconnected).
         """
+        # T-03-11: bounds-check the slot before reaching transport
+        if not (0 <= slot <= 255):
+            raise ValueError(f"slot must be in 0-255, got {slot}")
+
         from qcai.codec import ProtobufCodec
         from qcai.proto import Preset_pb2
 
@@ -529,7 +542,11 @@ class SessionManager:
 
         # Send — write errors are swallowed in transport.send (Pitfall 4: no read-back)
         self._send_message(pa.CortexMessageType.Grid, grid_msg)
-        logger.debug("SessionManager: write_preset sent for preset=%r", graph.name)
+        logger.debug(
+            "SessionManager: write_preset sent for preset=%r slot=%d",
+            graph.name,
+            slot,
+        )
 
     def close(self) -> None:
         """Close the session cleanly.
