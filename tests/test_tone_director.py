@@ -1,36 +1,273 @@
 """Tests for ToneDirector.
 
-# Wave 1 (plan 03-02) adds mocked Anthropic client tests. NEVER call real API.
+Wave 1 (plan 03-02): mocked Anthropic client tests. NEVER call real API.
 
-Wave 0 scope: stub sanity tests only.
+All tests use unittest.mock.patch to replace anthropic.Anthropic with a
+mock that returns a crafted Message object. No actual API calls are made.
 """
+
+from __future__ import annotations
+
+import os
+from types import SimpleNamespace
+from unittest.mock import MagicMock, patch
 
 import pytest
 
-from qcai.tone_director import ToneDirector
+from qcai.tone_director import ToneDirector, TONE_DIRECTOR_MODEL
+from qcai.tone_spec import ToneSpec
+from qcai.errors import GenerationError
 
 
-class TestToneDirectorStub:
-    """Wave 0 sanity tests — stub raises NotImplementedError."""
+# ---------------------------------------------------------------------------
+# Helpers / fixtures
+# ---------------------------------------------------------------------------
 
-    def test_stub_raises(self):
-        """ToneDirector.generate must raise NotImplementedError in Wave 0."""
-        with pytest.raises(NotImplementedError):
-            ToneDirector().generate("test", None)
+def _make_valid_tone_spec_dict():
+    """Return a minimal valid ToneSpec dict as the LLM would produce."""
+    return {
+        "amp_hash": 0x12345678,
+        "cab_hash": 0xABCDEF01,
+        "effects": [],
+        "scene_config": [
+            {"name": f"Scene {chr(65 + i)}", "bypass_states": {}}
+            for i in range(8)
+        ],
+        "stomp_groups": [],
+        "expression_pedal": {
+            "block_slot": "amp",
+            "param_index": 0,
+            "min_val": 0.0,
+            "max_val": 1.0,
+            "assignment_type": "volume",
+        },
+        "global_settings": {
+            "input_impedance": "1M",
+            "noise_gate_threshold": -80.0,
+            "output_routing": "stereo",
+        },
+        "tone_description": "warm overdriven blues tone",
+    }
 
-    def test_instantiation_no_error(self):
-        """ToneDirector can be instantiated without an API key."""
-        director = ToneDirector()
-        assert director is not None
 
-    def test_model_stored(self):
-        """Model name is stored on the instance."""
-        director = ToneDirector(model="claude-haiku-4-5-20251001")
-        assert director._model == "claude-haiku-4-5-20251001"
+def _make_tool_use_block(input_dict: dict):
+    """Create a mock tool_use content block with .type and .input attributes."""
+    block = SimpleNamespace(type="tool_use", input=input_dict)
+    return block
 
-    def test_no_anthropic_client_created(self):
-        """Wave 0: no anthropic client is created at init time."""
-        # If ToneDirector __init__ tried to instantiate anthropic.Anthropic()
-        # without a key it would raise an exception. Confirm it does not.
-        director = ToneDirector(api_key=None)
-        assert not hasattr(director, "_client") or director.__dict__.get("_client") is None
+
+def _make_mock_message(tool_input_dict: dict, stop_reason: str = "tool_use"):
+    """Create a mock Anthropic Message with a tool_use content block."""
+    tool_block = _make_tool_use_block(tool_input_dict)
+    msg = SimpleNamespace(
+        stop_reason=stop_reason,
+        content=[tool_block],
+    )
+    return msg
+
+
+def _make_mock_catalog(blocks=None):
+    """Return a mock catalog that provides iter_all() and lookup_by_hash()."""
+    if blocks is None:
+        # Default: two blocks covering amp and simulates=None case
+        blocks = [
+            SimpleNamespace(
+                block_hash=0x11111111,
+                name="Brit 800",
+                category="amp",
+                simulates="Marshall JCM800",
+            ),
+            SimpleNamespace(
+                block_hash=0x22222222,
+                name="1x12 Open Back",
+                category="cab",
+                simulates=None,
+            ),
+        ]
+    mock_catalog = MagicMock()
+    mock_catalog.iter_all.return_value = iter(blocks)
+    return mock_catalog
+
+
+def _make_hendrix_profile():
+    """Return a minimal ArtistProfile-like object for Hendrix."""
+    return SimpleNamespace(
+        name="Jimi Hendrix",
+        signature_gear=["Fender Stratocaster", "Marshall Super Lead"],
+        typical_tones=["psychedelic blues", "wah-drenched lead", "fuzz face crunch"],
+    )
+
+
+# ---------------------------------------------------------------------------
+# Wave 1 tests (plan 03-02)
+# ---------------------------------------------------------------------------
+
+class TestToneDirectorInit:
+    """Test ToneDirector initialization and API key validation."""
+
+    def test_missing_api_key_raises_generation_error(self, monkeypatch):
+        """ToneDirector() with ANTHROPIC_API_KEY unset raises GenerationError."""
+        monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+        with pytest.raises(GenerationError) as exc_info:
+            ToneDirector()
+        # Error message must NOT include the key value (it's empty/None here)
+        assert "ANTHROPIC_API_KEY" in str(exc_info.value)
+        # Ensure no key value leaks — message should not contain 'sk-' or any secret
+        assert "sk-" not in str(exc_info.value)
+
+    def test_explicit_api_key_bypasses_env_check(self):
+        """Passing api_key= directly succeeds even without env var."""
+        with patch("anthropic.Anthropic"):
+            director = ToneDirector(api_key="sk-ant-test-key")
+            assert director is not None
+
+    def test_model_stored_correctly(self):
+        """Model is stored and defaults to TONE_DIRECTOR_MODEL constant."""
+        with patch("anthropic.Anthropic"):
+            director = ToneDirector(api_key="sk-ant-test")
+            assert director.model == TONE_DIRECTOR_MODEL
+
+    def test_model_constant_is_haiku(self):
+        """TONE_DIRECTOR_MODEL must be claude-haiku-4-5-20251001 (T-03-07)."""
+        assert TONE_DIRECTOR_MODEL == "claude-haiku-4-5-20251001"
+
+
+class TestToneDirectorGenerate:
+    """Test ToneDirector.generate() with mocked Anthropic client."""
+
+    def _make_director(self):
+        """Create a ToneDirector with a patched Anthropic client."""
+        with patch("anthropic.Anthropic") as MockAnthropic:
+            director = ToneDirector(api_key="sk-ant-test")
+        # Reset the mock after context exits so we can configure return values
+        # We need to hold a reference to the mock client instance
+        with patch("anthropic.Anthropic") as MockAnthropic:
+            mock_client = MagicMock()
+            MockAnthropic.return_value = mock_client
+            director = ToneDirector(api_key="sk-ant-test")
+        director.client = mock_client
+        return director, mock_client
+
+    def test_calls_messages_create_with_correct_model(self):
+        """generate() calls messages.create with model=claude-haiku-4-5-20251001."""
+        director, mock_client = self._make_director()
+        mock_msg = _make_mock_message(_make_valid_tone_spec_dict())
+        mock_client.messages.create.return_value = mock_msg
+
+        director.generate("warm overdriven blues tone", _make_mock_catalog())
+
+        create_call = mock_client.messages.create
+        assert create_call.called
+        call_kwargs = create_call.call_args.kwargs
+        assert call_kwargs["model"] == "claude-haiku-4-5-20251001"
+
+    def test_calls_messages_create_with_correct_tool_choice(self):
+        """generate() uses tool_choice={"type":"tool","name":"generate_tone_spec"}."""
+        director, mock_client = self._make_director()
+        mock_msg = _make_mock_message(_make_valid_tone_spec_dict())
+        mock_client.messages.create.return_value = mock_msg
+
+        director.generate("blues tone", _make_mock_catalog())
+
+        call_kwargs = mock_client.messages.create.call_args.kwargs
+        assert call_kwargs["tool_choice"] == {
+            "type": "tool",
+            "name": "generate_tone_spec",
+        }
+
+    def test_system_prompt_contains_block_enum_lines(self):
+        """System prompt contains lines matching 0xHHHHHHHH: name | category format."""
+        import re
+        director, mock_client = self._make_director()
+        mock_msg = _make_mock_message(_make_valid_tone_spec_dict())
+        mock_client.messages.create.return_value = mock_msg
+
+        director.generate("blues tone", _make_mock_catalog())
+
+        call_kwargs = mock_client.messages.create.call_args.kwargs
+        system_prompt = call_kwargs["system"]
+        # At least one line must match the block enum format
+        matches = re.findall(r"0x[0-9A-F]{8}: .+ \| .+", system_prompt)
+        assert len(matches) >= 1, (
+            f"No block enum lines found in system prompt. Got:\n{system_prompt[:500]}"
+        )
+
+    def test_simulates_none_block_has_no_simulates_suffix(self):
+        """Block with simulates=None produces no 'simulates:' suffix in system prompt."""
+        director, mock_client = self._make_director()
+        mock_msg = _make_mock_message(_make_valid_tone_spec_dict())
+        mock_client.messages.create.return_value = mock_msg
+
+        # Catalog with one block that has simulates=None
+        no_simulates_block = SimpleNamespace(
+            block_hash=0x22222222,
+            name="1x12 Open Back",
+            category="cab",
+            simulates=None,
+        )
+        mock_catalog = MagicMock()
+        mock_catalog.iter_all.return_value = iter([no_simulates_block])
+
+        director.generate("blues tone", mock_catalog)
+
+        call_kwargs = mock_client.messages.create.call_args.kwargs
+        system_prompt = call_kwargs["system"]
+        # The specific cab line must NOT contain "simulates:"
+        cab_lines = [l for l in system_prompt.splitlines() if "1x12 Open Back" in l]
+        assert len(cab_lines) == 1
+        assert "simulates:" not in cab_lines[0], (
+            f"Expected no simulates suffix for None, got: {cab_lines[0]}"
+        )
+
+    def test_artist_profile_included_in_user_message(self):
+        """Artist profile signature_gear appears in user message when provided."""
+        director, mock_client = self._make_director()
+        mock_msg = _make_mock_message(_make_valid_tone_spec_dict())
+        mock_client.messages.create.return_value = mock_msg
+
+        profile = _make_hendrix_profile()
+        director.generate("in the style of Hendrix", _make_mock_catalog(), artist_profile=profile)
+
+        call_kwargs = mock_client.messages.create.call_args.kwargs
+        messages = call_kwargs["messages"]
+        user_content = messages[0]["content"]
+        for gear in profile.signature_gear:
+            assert gear in user_content, (
+                f"Signature gear '{gear}' not found in user message: {user_content[:300]}"
+            )
+
+    def test_returns_tone_spec_from_tool_use_input(self):
+        """generate() returns ToneSpec instance; tool_use.input dict is used directly (no json.loads)."""
+        director, mock_client = self._make_director()
+        input_dict = _make_valid_tone_spec_dict()
+        mock_msg = _make_mock_message(input_dict)
+        mock_client.messages.create.return_value = mock_msg
+
+        result = director.generate("warm blues", _make_mock_catalog())
+
+        assert isinstance(result, ToneSpec)
+        assert result.amp_hash == 0x12345678
+        assert result.cab_hash == 0xABCDEF01
+
+    def test_non_tool_use_stop_reason_raises_generation_error(self):
+        """generate() raises GenerationError when stop_reason != 'tool_use'."""
+        director, mock_client = self._make_director()
+        # Simulate LLM returning end_turn instead of tool_use
+        mock_msg = _make_mock_message(_make_valid_tone_spec_dict(), stop_reason="end_turn")
+        mock_client.messages.create.return_value = mock_msg
+
+        with pytest.raises(GenerationError) as exc_info:
+            director.generate("blues tone", _make_mock_catalog())
+        assert "tool_use" in str(exc_info.value).lower() or "end_turn" in str(exc_info.value)
+
+    def test_no_tool_use_block_raises_generation_error(self):
+        """generate() raises GenerationError when response has no tool_use block."""
+        director, mock_client = self._make_director()
+        # Craft a message with tool_use stop_reason but a text block (no tool_use block)
+        text_block = SimpleNamespace(type="text", text="Some text")
+        mock_msg = SimpleNamespace(stop_reason="tool_use", content=[text_block])
+        mock_client.messages.create.return_value = mock_msg
+
+        with pytest.raises(GenerationError) as exc_info:
+            director.generate("blues tone", _make_mock_catalog())
+        assert "tool_use" in str(exc_info.value).lower() or "No tool_use" in str(exc_info.value)

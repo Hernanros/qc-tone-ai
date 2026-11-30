@@ -399,3 +399,22 @@ class BlockCatalog:
             "SELECT DISTINCT category FROM blocks ORDER BY category"
         ).fetchall()
         return [row[0] for row in rows]
+
+    def iter_all(self):
+        """Iterate over all blocks in the catalog, ordered by block_hash.
+
+        Returns:
+            Iterator[CatalogEntry] — all blocks without params (names, categories,
+            and simulates fields populated). Params are omitted for performance —
+            this method is used to build system prompt text, not to validate params.
+
+        Note:
+            Does not load params (no JOIN to block_params). For full CatalogEntry
+            with params, use lookup_by_hash() on specific hashes.
+        """
+        assert self._conn is not None
+        rows = self._conn.execute(
+            "SELECT * FROM blocks ORDER BY block_hash"
+        ).fetchall()
+        for row in rows:
+            yield CatalogEntry.from_row(row)
