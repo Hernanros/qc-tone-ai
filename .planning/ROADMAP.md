@@ -96,7 +96,17 @@ Plans:
   5. Generated presets include stomp footswitch assignments with logical block groupings (boost/OD, delay, reverb)
   6. Generated presets include global settings: input impedance, noise gate threshold, and output routing
 
-**Plans**: TBD
+**Plans**:
+- [ ] 03-01-PLAN.md — Wave 0 Scaffold: ToneSpec dataclasses + schema builder, source/test stubs, errors.py additions *(no deps)*
+- [ ] 03-02-PLAN.md — Wave 1 Core Generation: ToneDirector.generate() (Anthropic tool_use) + BlockPlanner.assemble() hash validation + expression pedal/stomp wiring *(blocked on 03-01)*
+- [ ] 03-03-PLAN.md — Wave 2 Validation & Bank Management: validate_structure() retry loop, AIBankManager slot tracking, session.write_preset slot param *(blocked on 03-02)*
+- [ ] 03-04-PLAN.md — Wave 3 CLI Integration: `qc build` command + block summary output, integration test, hardware gate *(blocked on 03-03, autonomous: false)*
+
+**Pitfalls**:
+- `tool_choice={"type":"tool","name":"generate_tone_spec"}` returns 400 on claude-sonnet-5-5 and claude-opus-5-5 — MUST use `claude-haiku-4-5-20251001`
+- `tool_use.input` is already a dict — never call `json.loads()` on it
+- 633-block catalog enum goes in system prompt text, NOT in JSON Schema enum array (token explosion)
+
 **UI hint**: no
 
 ### Phase 4: Cortex Cloud

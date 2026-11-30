@@ -741,22 +741,25 @@ class BlockPlanner:
 
 ---
 
-## Open Questions
+## Open Questions (RESOLVED)
 
 1. **D-10: Overwrite oldest vs error when both AI banks are full**
    - What we know: D-10 says "overwrite oldest or error with helpful message" — planner decides
    - What's unclear: Overwrite oldest requires tracking write timestamps in the state file; error is simpler but blocks user until they free space
    - Recommendation: Error with a helpful message is the safer default for Phase 3. Overwrite-oldest can be Phase 5. Error message should say exactly "Banks G and H are full. Move a preset in Cortex Control to free a slot."
+   - **RESOLVED:** Error with D-10 message per plan 03-03-02 (`NoAvailableSlotError`)
 
 2. **QC slot indexing for banks G and H**
    - What we know: QC has 8 banks × 8 slots = 64 total. Session protocol has setlist/slot fields.
    - What's unclear: Whether `write_preset(slot=48)` or `write_preset(setlist=6, slot=0)` is the correct API shape for bank G slot 0
    - Recommendation: Planner adds a task in Wave 0 or Wave 1 to verify slot addressing against the existing `session.py` write_preset method signature. The current `write_preset` takes a `PresetGraph` only — slot targeting may need to be added.
+   - **RESOLVED:** Assumed Bank G = slots 48-55, Bank H = slots 56-63 per plan 03-03-02; verify on hardware at checkpoint 03-04-03
 
 3. **ANTHROPIC_API_KEY environment variable convention**
    - What we know: `anthropic.Anthropic()` reads `ANTHROPIC_API_KEY` from env by default
    - What's unclear: Whether the project uses a `.env` file, `uv` env injection, or manual export
    - Recommendation: Planner adds an env var check at startup (not a hard fail — just warn if key missing before attempting generation)
+   - **RESOLVED:** Raise `GenerationError` if unset; convention is manual `export ANTHROPIC_API_KEY=...` per plan 03-02-01 behavior test 1
 
 ---
 
