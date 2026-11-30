@@ -3,15 +3,15 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
 status: in_progress
-stopped_at: 01-05-PLAN.md complete (2026-11-30)
-last_updated: "2026-11-30T10:00:00.000Z"
-last_activity: 2026-11-30 — Plan 01-05 complete; full ProtobufCodec decode+encode with absent-field safety (Pitfall 9); 81 offline tests passing
+stopped_at: checkpoint:human-verify — Phase 1 gate (qc read + QCAI_HW_TEST=1 round-trip test)
+last_updated: "2026-11-30T11:00:00.000Z"
+last_activity: 2026-11-30 — Plan 01-06 complete (pending hw verify); _format_preset D-05, write_preset, round-trip test; 81 offline tests passing
 progress:
   total_phases: 5
   completed_phases: 0
   total_plans: 1
-  completed_plans: 5
-  percent: 8
+  completed_plans: 6
+  percent: 10
 ---
 
 # Project State
@@ -26,30 +26,30 @@ See: .planning/PROJECT.md (updated 2026-11-29)
 ## Current Position
 
 Phase: 1 of 5 (Protocol Foundation)
-Plan: 5 of 6 in current phase (01-05 complete)
-Status: In progress — 01-06 (CLI + Tests: human-readable block summary, write_preset, round-trip gate) is next
-Last activity: 2026-11-30 — Plan 01-05 complete; full ProtobufCodec decode+encode, absent-field safety, 32 codec tests; 81 offline tests passing
+Plan: 6 of 6 in current phase (01-06 automated tasks complete — awaiting hardware verification checkpoint)
+Status: checkpoint:human-verify — Phase 1 acceptance gate
+Last activity: 2026-11-30 — Plan 01-06 complete (automated tasks); _format_preset (D-05), write_preset (D-04 alive() probe), hardware round-trip test; 81 offline tests passing
 
-Progress: [█░░░░░░░░░] 7%
+Progress: [█░░░░░░░░░] 10%
 
 ## Performance Metrics
 
 **Velocity:**
 
-- Total plans completed: 4
-- Average duration: 12 min
-- Total execution time: 48 min
+- Total plans completed: 6
+- Average duration: 11 min
+- Total execution time: 68 min
 
 **By Phase:**
 
 | Phase | Plans | Total | Avg/Plan |
 |-------|-------|-------|----------|
-| 1. Protocol Foundation | 5 | 56 min | 11 min |
+| 1. Protocol Foundation | 6 | 68 min | 11 min |
 
 **Recent Trend:**
 
-- Last 5 plans: 01-01 (25 min), 01-02 (7 min), 01-03 (10 min), 01-04 (6 min), 01-05 (8 min)
-- Trend: —
+- Last 6 plans: 01-01 (25 min), 01-02 (7 min), 01-03 (10 min), 01-04 (6 min), 01-05 (8 min), 01-06 (12 min)
+- Trend: stable
 
 *Updated after each plan completion*
 
@@ -79,6 +79,10 @@ Recent decisions affecting current work:
 - 01-05: encode sets scalar fields only when non-default — round-trip-stable minimal wire bytes; no defaults injection (CLAUDE.md ProtobufCodec-is-pure)
 - 01-05: decode_bytes as separate static method — separates I/O-adjacent bytes parsing from pure proto-to-graph decode(); decode() remains testable with synthetic BinaryPreset objects
 - 01-05: scope=module for fake_binary_preset fixture — immutable proto object; avoids rebuilding per test
+- 01-06: _format_preset as module-level pure function — no session/transport state; testable in isolation
+- 01-06: write_preset wraps BinaryPreset in GridMessage — device expects proto field not raw bytes in GridMessage.preset
+- 01-06: CortexMessageType.Grid = 1 confirmed from ProductionAutomation.proto — used as pa.CortexMessageType.Grid in _send_message
+- 01-06: autouse module-level fixture for HW skip — pytest.skip(allow_module_level=True) in scope=module fixture is idiomatic for env-var gating
 
 ### Pending Todos
 
@@ -97,6 +101,6 @@ None yet.
 
 ## Session Continuity
 
-Last session: 2026-11-30T10:00:00.000Z
-Stopped at: Plan 01-05 complete — full ProtobufCodec decode+encode, absent-field safety (Pitfall 9), 81 offline tests passing
-Resume file: .planning/phases/01-protocol-foundation/01-06-PLAN.md
+Last session: 2026-11-30T11:00:00.000Z
+Stopped at: checkpoint:human-verify — Phase 1 gate (run qc read with QC connected; run QCAI_HW_TEST=1 pytest tests/hardware/test_round_trip.py -v)
+Resume file: .planning/phases/01-protocol-foundation/01-06-PLAN.md (checkpoint — resume after hardware verification)
