@@ -1,0 +1,304 @@
+"""BlockCatalog: stateful SQLite manager for the QC block knowledge base.
+
+Seeds from live device ModelRepo payload (via catalog_parser), then answers
+typed queries. All lookups raise typed errors (BlockNotFoundError) on miss —
+never return None.
+
+Usage:
+    catalog = BlockCatalog(path / "knowledge.db")
+    catalog.open()                                   # creates schema if needed
+    catalog.seed_if_needed(payload_bytes, fw_version)
+    entry = catalog.lookup_by_hash(0x12345678)
+    results = catalog.search("clean")
+    catalog.close()
+
+Security (T-02-02): All INSERT/SELECT statements use tuple parameters
+  cursor.execute(sql, (val, ...)) — never f-string or % SQL formatting.
+  Verified by grep gate in plan acceptance criteria.
+"""
+
+import logging
+import pathlib
+import sqlite3
+from datetime import datetime, timezone
+
+from qcai.catalog_parser import parse_model_repo_payload
+from qcai.errors import BlockNotFoundError
+from qcai.models import CatalogEntry
+
+logger = logging.getLogger(__name__)
+
+
+class BlockCatalog:
+    """Stateful SQLite manager for the QC block catalog.
+
+    Lifecycle:
+        1. __init__(db_path) — store path, conn is None
+        2. open()            — connect, create schema (idempotent)
+        3. seed_if_needed()  — seed from payload bytes if fw_version new
+        4. lookup_*/search() — query methods
+        5. close()           — disconnect; open() may be called again
+
+    Thread safety: single-threaded use only. Do not share across threads.
+    """
+
+    def __init__(self, db_path: pathlib.Path) -> None:
+        self._db_path = db_path
+        self._conn: sqlite3.Connection | None = None
+
+    # ------------------------------------------------------------------
+    # Lifecycle
+    # ------------------------------------------------------------------
+
+    def open(self) -> None:
+        """Connect to the SQLite database and create the schema if needed."""
+        self._conn = sqlite3.connect(self._db_path)
+        self._conn.row_factory = sqlite3.Row
+        self._conn.execute("PRAGMA journal_mode=WAL")
+        self._create_schema()
+        logger.debug("BlockCatalog: opened %s", self._db_path)
+
+    def close(self) -> None:
+        """Close the database connection. Sets _conn to None."""
+        if self._conn is not None:
+            self._conn.close()
+            self._conn = None
+            logger.debug("BlockCatalog: closed")
+
+    # ------------------------------------------------------------------
+    # Schema
+    # ------------------------------------------------------------------
+
+    def _create_schema(self) -> None:
+        """Create all tables and the FTS5 virtual table if they do not exist."""
+        assert self._conn is not None
+
+        self._conn.execute("""
+            CREATE TABLE IF NOT EXISTS catalog_meta (
+                fw_version TEXT PRIMARY KEY,
+                seeded_at  TEXT NOT NULL
+            )
+        """)
+
+        self._conn.execute("""
+            CREATE TABLE IF NOT EXISTS blocks (
+                block_hash       INTEGER PRIMARY KEY,
+                name             TEXT NOT NULL,
+                category         TEXT NOT NULL,
+                is_archetype     INTEGER NOT NULL DEFAULT 0,
+                archetype_plugin TEXT,
+                fw_version       TEXT NOT NULL
+            )
+        """)
+
+        self._conn.execute("""
+            CREATE TABLE IF NOT EXISTS block_params (
+                id           INTEGER PRIMARY KEY AUTOINCREMENT,
+                block_hash   INTEGER NOT NULL REFERENCES blocks(block_hash),
+                param_index  INTEGER NOT NULL,
+                param_name   TEXT NOT NULL,
+                min_val      REAL,
+                max_val      REAL,
+                default_val  REAL,
+                unit         TEXT,
+                param_type   TEXT,
+                enum_values  TEXT,
+                symbolic_min TEXT,
+                symbolic_max TEXT
+            )
+        """)
+
+        self._conn.execute("""
+            CREATE TABLE IF NOT EXISTS artists (
+                artist_id  TEXT PRIMARY KEY,
+                name       TEXT NOT NULL,
+                style_json TEXT NOT NULL
+            )
+        """)
+
+        # FTS5 virtual table — content=blocks means FTS mirrors the blocks table.
+        # Must be rebuilt manually after INSERTs (see _rebuild_fts).
+        self._conn.execute("""
+            CREATE VIRTUAL TABLE IF NOT EXISTS blocks_fts
+            USING fts5(name, category, content=blocks, content_rowid=block_hash)
+        """)
+
+        self._conn.commit()
+        logger.debug("BlockCatalog: schema ready")
+
+    # ------------------------------------------------------------------
+    # Seeding
+    # ------------------------------------------------------------------
+
+    def seed_if_needed(self, payload: bytes, fw_version: str) -> bool:
+        """Seed catalog from payload bytes if fw_version is not already seeded.
+
+        Idempotent: a second call with the same fw_version returns False
+        without re-writing the database.
+
+        Args:
+            payload: Raw ModelRepo payload bytes (gzip+tar wrapping ModelRepo.xml).
+            fw_version: Firmware version string used as the idempotency key.
+
+        Returns:
+            True if seeding was performed; False if skipped (already current).
+        """
+        if self._is_current(fw_version):
+            logger.debug(
+                "BlockCatalog: catalog current for fw=%s — skipping seed", fw_version
+            )
+            return False
+
+        entries = parse_model_repo_payload(payload)
+        self._write_entries(entries, fw_version)
+        self._rebuild_fts()
+        logger.debug(
+            "BlockCatalog: seed complete — %d entries written for fw=%s",
+            len(entries),
+            fw_version,
+        )
+        return True
+
+    def _is_current(self, fw_version: str) -> bool:
+        """Return True if fw_version already has a row in catalog_meta."""
+        assert self._conn is not None
+        row = self._conn.execute(
+            "SELECT 1 FROM catalog_meta WHERE fw_version = ?",
+            (fw_version,),
+        ).fetchone()
+        return row is not None
+
+    def _write_entries(self, entries: list, fw_version: str) -> None:
+        """Write CatalogEntry list to blocks and block_params tables in one transaction.
+
+        Security (T-02-02): all SQL uses tuple parameters — no f-strings or %
+        formatting in SQL values.
+        """
+        assert self._conn is not None
+
+        seeded_at = datetime.now(timezone.utc).isoformat()
+
+        self._conn.execute(
+            "INSERT OR REPLACE INTO catalog_meta (fw_version, seeded_at) VALUES (?, ?)",
+            (fw_version, seeded_at),
+        )
+
+        for entry in entries:
+            self._conn.execute(
+                "INSERT OR REPLACE INTO blocks "
+                "(block_hash, name, category, is_archetype, archetype_plugin, fw_version) "
+                "VALUES (?, ?, ?, ?, ?, ?)",
+                (
+                    int(entry.block_hash),
+                    entry.name,
+                    entry.category,
+                    int(entry.is_archetype),
+                    entry.archetype_plugin,
+                    fw_version,
+                ),
+            )
+
+            for param in entry.params:
+                self._conn.execute(
+                    "INSERT INTO block_params "
+                    "(block_hash, param_index, param_name, min_val, max_val, "
+                    "default_val, unit, param_type, enum_values, symbolic_min, symbolic_max) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (
+                        int(entry.block_hash),
+                        param.param_index,
+                        param.param_name,
+                        param.min_val,
+                        param.max_val,
+                        param.default_val,
+                        param.unit,
+                        param.param_type,
+                        ",".join(param.enum_values) if param.enum_values else None,
+                        param.symbolic_min,
+                        param.symbolic_max,
+                    ),
+                )
+
+        self._conn.commit()
+
+    def _rebuild_fts(self) -> None:
+        """Rebuild the FTS5 content table index after seeding.
+
+        FTS5 content=blocks tables are NOT auto-updated on INSERT; must
+        be rebuilt manually (RESEARCH.md Pitfall 5 / Anti-Patterns).
+        """
+        assert self._conn is not None
+        self._conn.execute("INSERT INTO blocks_fts(blocks_fts) VALUES('rebuild')")
+        self._conn.commit()
+        logger.debug("BlockCatalog: FTS5 index rebuilt")
+
+    # ------------------------------------------------------------------
+    # Lookup / search
+    # ------------------------------------------------------------------
+
+    def lookup_by_hash(self, block_hash: int) -> CatalogEntry:
+        """Look up a block by its uint32 model hash.
+
+        Args:
+            block_hash: Integer model hash (from BlockGraph.model_hash or XML id).
+
+        Returns:
+            CatalogEntry for the matching block.
+
+        Raises:
+            BlockNotFoundError: If no block with this hash exists in the catalog.
+        """
+        assert self._conn is not None
+        row = self._conn.execute(
+            "SELECT * FROM blocks WHERE block_hash = ?",
+            (int(block_hash),),
+        ).fetchone()
+        if row is None:
+            raise BlockNotFoundError(block_hash)
+        return CatalogEntry.from_row(row)
+
+    def lookup_by_category(self, category: str) -> list[CatalogEntry]:
+        """Return all blocks in a given category, ordered by name.
+
+        Args:
+            category: Category string (e.g. "amp", "cab", "drive").
+
+        Returns:
+            list[CatalogEntry] — may be empty if category not in catalog.
+        """
+        assert self._conn is not None
+        rows = self._conn.execute(
+            "SELECT * FROM blocks WHERE category = ? ORDER BY name",
+            (category,),
+        ).fetchall()
+        return [CatalogEntry.from_row(r) for r in rows]
+
+    def search(self, query: str) -> list[CatalogEntry]:
+        """Full-text search across block names and categories using FTS5.
+
+        Args:
+            query: FTS5 query string (e.g. "clean", "cory wong").
+
+        Returns:
+            list[CatalogEntry] — matching blocks; empty if no matches.
+        """
+        assert self._conn is not None
+        rows = self._conn.execute(
+            "SELECT b.* FROM blocks b "
+            "JOIN blocks_fts f ON b.block_hash = f.rowid "
+            "WHERE blocks_fts MATCH ?",
+            (query,),
+        ).fetchall()
+        return [CatalogEntry.from_row(r) for r in rows]
+
+    def list_categories(self) -> list[str]:
+        """Return distinct categories present in the catalog, ordered alphabetically.
+
+        Returns:
+            list[str] — category strings (e.g. ["amp", "cab", "delay", ...]).
+        """
+        assert self._conn is not None
+        rows = self._conn.execute(
+            "SELECT DISTINCT category FROM blocks ORDER BY category"
+        ).fetchall()
+        return [row[0] for row in rows]
