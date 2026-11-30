@@ -17,6 +17,8 @@ Security (T-02-02): All INSERT/SELECT statements use tuple parameters
   Verified by grep gate in plan acceptance criteria.
 """
 
+import importlib.resources
+import json
 import logging
 import pathlib
 import sqlite3
@@ -82,14 +84,22 @@ class BlockCatalog:
 
         self._conn.execute("""
             CREATE TABLE IF NOT EXISTS blocks (
-                block_hash       INTEGER PRIMARY KEY,
-                name             TEXT NOT NULL,
-                category         TEXT NOT NULL,
-                is_archetype     INTEGER NOT NULL DEFAULT 0,
-                archetype_plugin TEXT,
-                fw_version       TEXT NOT NULL
+                block_hash            INTEGER PRIMARY KEY,
+                name                  TEXT NOT NULL,
+                category              TEXT NOT NULL,
+                is_archetype          INTEGER NOT NULL DEFAULT 0,
+                archetype_plugin      TEXT,
+                fw_version            TEXT NOT NULL,
+                simulates             TEXT,
+                simulates_manufacturer TEXT
             )
         """)
+        # Migrate existing databases that predate the simulates columns.
+        for col in ("simulates", "simulates_manufacturer"):
+            try:
+                self._conn.execute(f"ALTER TABLE blocks ADD COLUMN {col} TEXT")
+            except sqlite3.OperationalError:
+                pass  # column already exists
 
         self._conn.execute("""
             CREATE TABLE IF NOT EXISTS block_params (
@@ -151,6 +161,7 @@ class BlockCatalog:
 
         entries = parse_model_repo_payload(payload)
         self._write_entries(entries, fw_version)
+        self._enrich_simulates()
         self._rebuild_fts()
         logger.debug(
             "BlockCatalog: seed complete — %d entries written for fw=%s",
@@ -186,8 +197,9 @@ class BlockCatalog:
         for entry in entries:
             self._conn.execute(
                 "INSERT OR REPLACE INTO blocks "
-                "(block_hash, name, category, is_archetype, archetype_plugin, fw_version) "
-                "VALUES (?, ?, ?, ?, ?, ?)",
+                "(block_hash, name, category, is_archetype, archetype_plugin, fw_version, "
+                "simulates, simulates_manufacturer) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     int(entry.block_hash),
                     entry.name,
@@ -195,6 +207,8 @@ class BlockCatalog:
                     int(entry.is_archetype),
                     entry.archetype_plugin,
                     fw_version,
+                    entry.simulates,
+                    entry.simulates_manufacturer,
                 ),
             )
 
@@ -231,6 +245,42 @@ class BlockCatalog:
         self._conn.execute("INSERT INTO blocks_fts(blocks_fts) VALUES('rebuild')")
         self._conn.commit()
         logger.debug("BlockCatalog: FTS5 index rebuilt")
+
+    def _enrich_simulates(self) -> None:
+        """Populate simulates/simulates_manufacturer from block_simulates.json.
+
+        Does an exact-name match between catalog block names and the JSON keys,
+        then bulk-UPDATEs only rows where the JSON has an entry. Rows with no
+        match keep NULL (original design / no real-world counterpart).
+        """
+        assert self._conn is not None
+        try:
+            pkg = importlib.resources.files("qcai.data")
+            raw = (pkg / "block_simulates.json").read_text(encoding="utf-8")
+        except Exception:
+            # Fall back to path-relative load for editable installs.
+            data_dir = pathlib.Path(__file__).parent / "data"
+            raw = (data_dir / "block_simulates.json").read_text(encoding="utf-8")
+
+        mapping: dict = json.loads(raw)
+        mapping.pop("_note", None)
+
+        updates = [
+            (entry["simulates"], entry["manufacturer"], name)
+            for name, entry in mapping.items()
+            if isinstance(entry, dict)
+        ]
+        self._conn.executemany(
+            "UPDATE blocks SET simulates = ?, simulates_manufacturer = ? WHERE name = ?",
+            updates,
+        )
+        matched = self._conn.execute(
+            "SELECT COUNT(*) FROM blocks WHERE simulates IS NOT NULL"
+        ).fetchone()[0]
+        self._conn.commit()
+        logger.debug(
+            "BlockCatalog: simulates enrichment — %d/%d blocks matched", matched, len(updates)
+        )
 
     # ------------------------------------------------------------------
     # Lookup / search

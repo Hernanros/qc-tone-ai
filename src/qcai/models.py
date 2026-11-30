@@ -160,10 +160,13 @@ class CatalogEntry:
     archetype_plugin: Optional[str] = None    # "cory-wong" | "tim-henson" | "plini" | "john-mayer"
     fw_version: str = ""
     params: list = field(default_factory=list)   # list[ParamSpec]
+    simulates: Optional[str] = None            # e.g. "Marshall JCM800" — real-world device name
+    simulates_manufacturer: Optional[str] = None  # e.g. "Marshall"
 
     @classmethod
     def from_row(cls, row) -> "CatalogEntry":
         """Construct from a sqlite3.Row (no params — load separately if needed)."""
+        keys = row.keys() if hasattr(row, "keys") else []
         return cls(
             block_hash=int(row["block_hash"]),
             name=row["name"],
@@ -171,6 +174,8 @@ class CatalogEntry:
             is_archetype=bool(row["is_archetype"]),
             archetype_plugin=row["archetype_plugin"],
             fw_version=row["fw_version"],
+            simulates=row["simulates"] if "simulates" in keys else None,
+            simulates_manufacturer=row["simulates_manufacturer"] if "simulates_manufacturer" in keys else None,
         )
 
 
