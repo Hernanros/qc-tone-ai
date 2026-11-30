@@ -23,3 +23,54 @@ class CatalogVersionError(RuntimeError):
 
 class CatalogParseError(ValueError):
     """Raised when ModelRepo.xml cannot be parsed (malformed XML or bad payload)."""
+
+
+# ---------------------------------------------------------------------------
+# Phase 3 — AI Generation error types
+# ---------------------------------------------------------------------------
+
+
+class QCToneAIError(Exception):
+    """Root exception for QC Tone AI.
+
+    All project-specific exceptions inherit from this class so callers can
+    catch all project errors with a single except clause.
+    """
+
+
+class GenerationError(QCToneAIError):
+    """LLM returned invalid output after the 3-retry loop.
+
+    Raised by ToneDirector when all retry attempts are exhausted and the
+    LLM has not produced a structurally valid ToneSpec.
+    """
+
+    def __init__(self, message: str, last_attempt_errors: list = None):
+        super().__init__(message)
+        self.last_attempt_errors = last_attempt_errors or []
+
+
+class ValidationError(QCToneAIError):
+    """Structural validation failed.
+
+    Raised by BlockPlanner when the ToneSpec violates structural rules
+    (e.g. no amp block, no cab block, duplicate categories).
+    """
+
+    def __init__(self, message: str, violations: list = None):
+        super().__init__(message)
+        self.violations = violations or []
+
+
+class NoAvailableSlotError(QCToneAIError):
+    """Banks G and H are full — no slot available to save a generated preset.
+
+    Per D-10: message text is fixed so CLI can display it verbatim.
+    """
+
+    _DEFAULT_MSG = (
+        "Banks G and H are full. Move a preset in Cortex Control to free a slot."
+    )
+
+    def __init__(self, message: str = None):
+        super().__init__(message if message is not None else self._DEFAULT_MSG)
