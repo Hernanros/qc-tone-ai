@@ -13,8 +13,8 @@ Five phases, each delivering a vertical slice of the system. Phase 1 owns the US
 
 Decimal phases appear between their surrounding integers in numeric order.
 
-- [ ] **Phase 1: Protocol Foundation** - Establish and maintain an exclusive USB-HID session; round-trip a preset off the device and back unchanged
-- [ ] **Phase 2: Knowledge Base** - Seed the SQLite block catalog from a live device; register all four Archetype plugins as first-class block types
+- [x] **Phase 1: Protocol Foundation** - Establish and maintain an exclusive USB-HID session; round-trip a preset off the device and back unchanged
+- [x] **Phase 2: Knowledge Base** - Seed the SQLite block catalog from a live device; register all four Archetype plugins as first-class block types
 - [ ] **Phase 3: AI Generation** - Translate natural language descriptions into validated, pushable QC presets
 - [ ] **Phase 4: Cortex Cloud** - Search, browse, and download presets and captures from Cortex Cloud via browser automation
 - [ ] **Phase 5: CLI & Integration** - Expose all capabilities through a consistent CLI; wire graceful teardown; harden the end-to-end flow
@@ -73,7 +73,7 @@ Plans:
 
 **Wave 3** *(blocked on Wave 2 completion)*
 
-- [ ] 02-05-PLAN.md — Hardware gate: live device seed verification, Archetype presence, XML dump + wire-index confirmation *(blocked on 02-03, 02-04)*
+- [x] 02-05-PLAN.md — Hardware gate: live device seed verification, Archetype presence, XML dump + wire-index confirmation *(blocked on 02-03, 02-04)*
 
 **Cross-cutting constraints:**
 
@@ -138,7 +138,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
 | 1. Protocol Foundation | 6/6 | Complete ✓ | 2026-11-30 — qc read ✓, round-trip ✓, 81 tests green |
-| 2. Knowledge Base | 5/5 plans, 4 complete | In Progress|  |
+| 2. Knowledge Base | 5/5 | Complete ✓ | 2026-11-30 — 633-block catalog seeded from live QC; Archetype blocks confirmed; wire-index order documented; 119 offline + 3 HW tests green |
 | 3. AI Generation | 0/TBD | Not started | - |
 | 4. Cortex Cloud | 0/TBD | Not started | - |
 | 5. CLI & Integration | 0/TBD | Not started | - |

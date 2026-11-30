@@ -2,16 +2,16 @@
 gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
-status: executing — Phase 2 plan 5 of 5 remaining (02-05 hardware gate)
-stopped_at: Phase 2 Plan 02-03 complete — BlockCatalog SQLite manager + SessionManager ModelRepo payload capture
-last_updated: "2026-11-30T13:24:17Z"
+status: Phase 2 complete — all 5 plans executed; ready for Phase 3 planning
+stopped_at: Phase 2 Plan 02-05 complete — hardware gate passed; Archetype blocks confirmed in live catalog; wire-index order documented
+last_updated: "2026-11-30T13:47:25Z"
 last_activity: 2026-11-30
 progress:
   total_phases: 5
-  completed_phases: 1
+  completed_phases: 2
   total_plans: 11
-  completed_plans: 9
-  percent: 20
+  completed_plans: 11
+  percent: 40
 ---
 
 # Project State
@@ -25,12 +25,12 @@ See: .planning/PROJECT.md (updated 2026-11-29)
 
 ## Current Position
 
-Phase: 2 of 5 (Knowledge Base)
-Plan: 5 of 5 remaining — 02-05 (hardware gate: live device seed verification, Archetype presence, XML dump)
-Status: executing — Phase 2 plan 02-03 complete; 02-04 and 02-03 both done; only 02-05 remains
-Last activity: 2026-11-30 — Phase 2 plan 02-03 executed; BlockCatalog SQLite manager + SessionManager ModelRepo capture; 119 tests green
+Phase: 2 of 5 (Knowledge Base) — COMPLETE
+Plan: Phase 2 all 5 plans done; ready to begin Phase 3 (AI Layer)
+Status: Phase 2 complete — all KB requirements (KB-01..KB-06) verified on live hardware; starting Phase 3
+Last activity: 2026-11-30 — Phase 2 plan 02-05 hardware gate passed; 3/3 hardware tests green; Archetype wire-index order confirmed from live XML dump; catalog_parser corrected for real XML structure
 
-Progress: [███████░░░] 73%
+Progress: [████████░░] 80%
 
 ## Performance Metrics
 
@@ -99,6 +99,16 @@ Recent decisions affecting current work:
 - 02-03: _rebuild_fts() called after every seed — FTS5 content=blocks tables require manual rebuild (not auto-trigger)
 - 02-03: _capture_model_repo_payload uses deadline loop returning None on timeout — payload is optional; session connect must not fail if device omits it
 - 02-03: Idempotency key is fw_version string in catalog_meta — not a hash of payload bytes (bytes rotate per read per pyquadcortex PR #80)
+- 02-05: Wire index = XML element position (0-based); displayPos is UI ordering only — confirmed from live ModelRepo.xml dump 2026-11-30
+- 02-05: Category comes from parent <Category name="Guitar Amplifier"> element (NOT a Model attribute); _normalize_category() maps to slug "amp"
+- 02-05: Real XML uses <Parameter defaultValue="..."> (not <Param default="...">); clone overrides use replaces="N" for target wire index
+- 02-05: lookup_by_hash/lookup_by_category/search return CatalogEntry with params populated via _load_params() — from_row alone gives empty params
+- 02-05: CONFIRMED Archetype wire-index order (from live QC 2026-11-30):
+  - cory-wong / D.I. Funk Console: [0]COMP [1]ATTACK [2]TUBE SAT [3]HIGH PASS [4]LOW PASS [5]LOWS [6]LOWS FREQ [7]MIDS [8]MIDS FREQ [9]HIGHS [10]HIGHS FREQ [11]OUTPUT
+  - cory-wong / The Clean Machine: [0]BRIGHT [1]VOLUME [2]BASS [3]MIDDLE [4]TREBLE [5]OUTPUT [6]PRESENCE
+  - tim-henson / Acoustic: [0]GAIN [1]BASS [2]MID [3]TREBLE [4]PRESENCE [5]BLEND [6]OUTPUT
+  - plini / Clean: [0]BRIGHT [1]GAIN [2]BASS [3]MID [4]TREBLE [5]BLEND [6]MASTER [7]PRESENCE [8]OUTPUT
+  - john-mayer / Headroom Hero: [0]INPUT [1]BRIGHT [2]MID [3]GAIN [4]BASS [5]MIDDLE [6]TREBLE [7]MASTER [8]OUTPUT
 
 ### Pending Todos
 
@@ -106,7 +116,6 @@ None yet.
 
 ### Blockers/Concerns
 
-- Phase 2 execution: Archetype wire-index order (param_index → knob mapping) is LOW confidence — must be confirmed from live ModelRepo.xml dump during plan 02-05 hardware gate
 - Phase 4 readiness: Cortex Cloud Playwright selectors are fragile — plan for semantic selectors only (`data-testid`, `aria-label`) and adapter isolation
 
 ## Deferred Items
@@ -117,6 +126,6 @@ None yet.
 
 ## Session Continuity
 
-Last session: 2026-11-30T13:24:17Z
-Stopped at: Phase 2 Plan 02-03 complete — BlockCatalog SQLite manager + SessionManager ModelRepo payload capture; 119 tests green
-Resume file: .planning/phases/02-knowledge-base/02-05-PLAN.md
+Last session: 2026-11-30T13:47:25Z
+Stopped at: Phase 2 complete — Plan 02-05 hardware gate passed; Archetype blocks confirmed in live catalog; wire-index order confirmed and documented; 119 offline tests + 3 hardware tests green
+Resume file: .planning/phases/03-ai-layer/03-01-PLAN.md (Phase 3 not yet planned — run /gsd:plan-phase 3)
