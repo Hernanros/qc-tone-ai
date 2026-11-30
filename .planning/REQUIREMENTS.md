@@ -20,7 +20,7 @@
 - [ ] **KB-03**: System includes Archetype: Tim Henson as a first-class block type with full parameter schema
 - [ ] **KB-04**: System includes Archetype: Plini as a first-class block type with full parameter schema
 - [ ] **KB-05**: System includes Archetype: John Mayer as a first-class block type with full parameter schema
-- [ ] **KB-06**: System includes an artist tone profile vocabulary of at least 15 guitarists covering clean, crunch, high-gain, ambient, and funk/R&B categories
+- [x] **KB-06**: System includes an artist tone profile vocabulary of at least 15 guitarists covering clean, crunch, high-gain, ambient, and funk/R&B categories
 
 ### AI Generation
 

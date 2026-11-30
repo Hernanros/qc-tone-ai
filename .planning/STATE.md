@@ -2,9 +2,9 @@
 gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
-status: executing — Phase 2 plan 2 of 5 complete
-stopped_at: Phase 2 Plan 02-02 complete — catalog_parser.py pure XML transform with clone resolution
-last_updated: "2026-11-30T13:12:48Z"
+status: executing — Phase 2 plan 4 of 5 complete
+stopped_at: Phase 2 Plan 02-04 complete — ArtistProfiles SQLite manager with 15-entry artists.json
+last_updated: "2026-11-30T13:15:29Z"
 last_activity: 2026-11-30
 progress:
   total_phases: 5
@@ -26,9 +26,9 @@ See: .planning/PROJECT.md (updated 2026-11-29)
 ## Current Position
 
 Phase: 2 of 5 (Knowledge Base)
-Plan: 2 of 5 complete — catalog_parser.py pure XML transform with clone resolution done; Wave 1 plans 02-03 through 02-04 ready
-Status: executing — Phase 2 plan 2 of 5 complete
-Last activity: 2026-11-30 — Phase 2 plan 02-02 executed; catalog_parser.py with two-pass clone resolution
+Plan: 4 of 5 complete — ArtistProfiles with 15-entry artists.json done; plan 02-05 (session integration / hardware gate) remaining
+Status: executing — Phase 2 plan 4 of 5 complete
+Last activity: 2026-11-30 — Phase 2 plan 02-04 executed; ArtistProfiles SQLite manager with 15 artist profiles covering all 5 tone categories
 
 Progress: [███████░░░] 73%
 
@@ -92,6 +92,9 @@ Recent decisions affecting current work:
 - 02-02: _apply_replaces builds a param dict from parent params keyed on param_index; child params override by index — handles ModelRepo.xml child elements that only list overridden params
 - 02-02: gzip.decompress try/except OSError fallback — mirrors codec.py gzip magic bytes pattern; supports both gzip-compressed and already-decompressed payloads
 - 02-02: Archetype detection by artist name substring (not category or id) — matches RESEARCH.md Pattern 5 Assumption A5; confirmed by model_repo_mini.xml fixture
+- 02-04: Built-in artist data loaded at import time via json.loads(_DATA_FILE.read_text()) — no runtime I/O on lookup; 15-entry JSON is small enough that import-time cost is negligible
+- 02-04: style_json column stores full ArtistProfile dict as JSON blob — preserves all fields including lists/optionals without schema migration costs
+- 02-04: ArtistProfiles INSERT OR IGNORE seeding — open() fully idempotent; second call seeds 0 new rows on same db path
 
 ### Pending Todos
 
@@ -110,6 +113,6 @@ None yet.
 
 ## Session Continuity
 
-Last session: 2026-11-30T13:12:48Z
-Stopped at: Phase 2 Plan 02-02 complete — catalog_parser.py pure XML transform with clone resolution
-Resume file: .planning/phases/02-knowledge-base/02-03-PLAN.md
+Last session: 2026-11-30T13:15:29Z
+Stopped at: Phase 2 Plan 02-04 complete — ArtistProfiles SQLite manager with 15-entry artists.json
+Resume file: .planning/phases/02-knowledge-base/02-05-PLAN.md

@@ -69,7 +69,7 @@ Plans:
 **Wave 2** *(blocked on Wave 1 completion)*
 
 - [ ] 02-03-PLAN.md — Catalog + Session: BlockCatalog SQLite manager + SessionManager ModelRepo payload capture *(blocked on 02-01, 02-02)*
-- [ ] 02-04-PLAN.md — Artists: ArtistProfiles manager + 15-entry artists.json covering all 5 tone categories *(blocked on 02-01)*
+- [x] 02-04-PLAN.md — Artists: ArtistProfiles manager + 15-entry artists.json covering all 5 tone categories *(blocked on 02-01)*
 
 **Wave 3** *(blocked on Wave 2 completion)*
 
@@ -138,7 +138,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
 | 1. Protocol Foundation | 6/6 | Complete ✓ | 2026-11-30 — qc read ✓, round-trip ✓, 81 tests green |
-| 2. Knowledge Base | 2/5 | In Progress|  |
+| 2. Knowledge Base | 4/5 | In Progress|  |
 | 3. AI Generation | 0/TBD | Not started | - |
 | 4. Cortex Cloud | 0/TBD | Not started | - |
 | 5. CLI & Integration | 0/TBD | Not started | - |
