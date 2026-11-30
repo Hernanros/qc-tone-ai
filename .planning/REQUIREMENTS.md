@@ -16,10 +16,10 @@
 ### Knowledge Base
 
 - [x] **KB-01**: System seeds a SQLite block catalog from the live device on first run, capturing all factory amps, cabs, and effects with their parameter schemas
-- [ ] **KB-02**: System includes Archetype: Cory Wong as a first-class block type with full parameter schema (preamp, power amp, cab, effects)
-- [ ] **KB-03**: System includes Archetype: Tim Henson as a first-class block type with full parameter schema
-- [ ] **KB-04**: System includes Archetype: Plini as a first-class block type with full parameter schema
-- [ ] **KB-05**: System includes Archetype: John Mayer as a first-class block type with full parameter schema
+- [x] **KB-02**: System includes Archetype: Cory Wong as a first-class block type with full parameter schema (preamp, power amp, cab, effects)
+- [x] **KB-03**: System includes Archetype: Tim Henson as a first-class block type with full parameter schema
+- [x] **KB-04**: System includes Archetype: Plini as a first-class block type with full parameter schema
+- [x] **KB-05**: System includes Archetype: John Mayer as a first-class block type with full parameter schema
 - [x] **KB-06**: System includes an artist tone profile vocabulary of at least 15 guitarists covering clean, crunch, high-gain, ambient, and funk/R&B categories
 
 ### AI Generation
@@ -89,10 +89,10 @@ Which phases cover which requirements. Updated during roadmap creation.
 | PROT-04 | Phase 1 | Complete (01-05) |
 | PROT-05 | Phase 1 | Complete (01-05) |
 | KB-01 | Phase 2 | Complete |
-| KB-02 | Phase 2 | Pending |
-| KB-03 | Phase 2 | Pending |
-| KB-04 | Phase 2 | Pending |
-| KB-05 | Phase 2 | Pending |
+| KB-02 | Phase 2 | Complete (02-03) |
+| KB-03 | Phase 2 | Complete (02-03) |
+| KB-04 | Phase 2 | Complete (02-03) |
+| KB-05 | Phase 2 | Complete (02-03) |
 | KB-06 | Phase 2 | Pending |
 | AIGEN-01 | Phase 3 | Pending |
 | AIGEN-02 | Phase 3 | Pending |

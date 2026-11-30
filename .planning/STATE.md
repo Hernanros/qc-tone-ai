@@ -2,15 +2,15 @@
 gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
-status: executing — Phase 2 plan 4 of 5 complete
-stopped_at: Phase 2 Plan 02-04 complete — ArtistProfiles SQLite manager with 15-entry artists.json
-last_updated: "2026-11-30T13:15:29Z"
+status: executing — Phase 2 plan 5 of 5 remaining (02-05 hardware gate)
+stopped_at: Phase 2 Plan 02-03 complete — BlockCatalog SQLite manager + SessionManager ModelRepo payload capture
+last_updated: "2026-11-30T13:24:17Z"
 last_activity: 2026-11-30
 progress:
   total_phases: 5
   completed_phases: 1
   total_plans: 11
-  completed_plans: 8
+  completed_plans: 9
   percent: 20
 ---
 
@@ -26,9 +26,9 @@ See: .planning/PROJECT.md (updated 2026-11-29)
 ## Current Position
 
 Phase: 2 of 5 (Knowledge Base)
-Plan: 4 of 5 complete — ArtistProfiles with 15-entry artists.json done; plan 02-05 (session integration / hardware gate) remaining
-Status: executing — Phase 2 plan 4 of 5 complete
-Last activity: 2026-11-30 — Phase 2 plan 02-04 executed; ArtistProfiles SQLite manager with 15 artist profiles covering all 5 tone categories
+Plan: 5 of 5 remaining — 02-05 (hardware gate: live device seed verification, Archetype presence, XML dump)
+Status: executing — Phase 2 plan 02-03 complete; 02-04 and 02-03 both done; only 02-05 remains
+Last activity: 2026-11-30 — Phase 2 plan 02-03 executed; BlockCatalog SQLite manager + SessionManager ModelRepo capture; 119 tests green
 
 Progress: [███████░░░] 73%
 
@@ -95,6 +95,10 @@ Recent decisions affecting current work:
 - 02-04: Built-in artist data loaded at import time via json.loads(_DATA_FILE.read_text()) — no runtime I/O on lookup; 15-entry JSON is small enough that import-time cost is negligible
 - 02-04: style_json column stores full ArtistProfile dict as JSON blob — preserves all fields including lists/optionals without schema migration costs
 - 02-04: ArtistProfiles INSERT OR IGNORE seeding — open() fully idempotent; second call seeds 0 new rows on same db path
+- 02-03: BlockCatalog._write_entries uses a single transaction with INSERT OR REPLACE — all entries committed atomically
+- 02-03: _rebuild_fts() called after every seed — FTS5 content=blocks tables require manual rebuild (not auto-trigger)
+- 02-03: _capture_model_repo_payload uses deadline loop returning None on timeout — payload is optional; session connect must not fail if device omits it
+- 02-03: Idempotency key is fw_version string in catalog_meta — not a hash of payload bytes (bytes rotate per read per pyquadcortex PR #80)
 
 ### Pending Todos
 
@@ -113,6 +117,6 @@ None yet.
 
 ## Session Continuity
 
-Last session: 2026-11-30T13:15:29Z
-Stopped at: Phase 2 Plan 02-04 complete — ArtistProfiles SQLite manager with 15-entry artists.json
+Last session: 2026-11-30T13:24:17Z
+Stopped at: Phase 2 Plan 02-03 complete — BlockCatalog SQLite manager + SessionManager ModelRepo payload capture; 119 tests green
 Resume file: .planning/phases/02-knowledge-base/02-05-PLAN.md
