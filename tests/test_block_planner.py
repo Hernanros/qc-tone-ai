@@ -274,3 +274,106 @@ class TestBlockPlannerStompAssignments:
         assert len(graph.stomp_assignments) == 2
         indices = {sa.stomp_index for sa in graph.stomp_assignments}
         assert indices == {0, 1}
+
+
+# ---------------------------------------------------------------------------
+# Test: validate_structure (D-13) — Wave 2 (plan 03-03)
+# ---------------------------------------------------------------------------
+
+class TestValidateStructure:
+    """validate_structure() enforces D-13: amp, cab, no duplicate effect categories."""
+
+    def test_valid_spec_returns_empty_violations(self):
+        """validate_structure returns [] for a spec with amp + cab + no duplicate categories (Test 1)."""
+        catalog = MockCatalog(valid_hashes=VALID_HASHES)
+        spec = _make_valid_spec(effects=[
+            EffectSpec(block_hash=FX_HASH, category="Delay", column=2),
+        ])
+        planner = BlockPlanner(catalog)
+        violations = planner.validate_structure(spec)
+        assert violations == []
+
+    def test_missing_amp_hash_returns_violation(self):
+        """validate_structure returns a message mentioning 'amp' when amp_hash is 0 (Test 2)."""
+        catalog = MockCatalog(valid_hashes=VALID_HASHES)
+        spec = _make_valid_spec()
+        spec = ToneSpec(
+            amp_hash=0,
+            cab_hash=CAB_HASH,
+            effects=[],
+            scene_config=[SceneSpec(name=f"S{i}") for i in range(8)],
+            stomp_groups=[],
+            expression_pedal=ExpressionSpec(
+                block_slot="amp", param_index=0, min_val=0.0, max_val=1.0,
+                assignment_type="volume",
+            ),
+            global_settings=GlobalSettings("1M", -80.0, "stereo"),
+            tone_description="test",
+        )
+        planner = BlockPlanner(catalog)
+        violations = planner.validate_structure(spec)
+        assert any("amp" in v.lower() for v in violations), (
+            f"Expected a violation mentioning 'amp', got: {violations}"
+        )
+
+    def test_missing_cab_hash_returns_violation(self):
+        """validate_structure returns a message mentioning 'cab' when cab_hash is 0 (Test 3)."""
+        catalog = MockCatalog(valid_hashes=VALID_HASHES)
+        spec = ToneSpec(
+            amp_hash=AMP_HASH,
+            cab_hash=0,
+            effects=[],
+            scene_config=[SceneSpec(name=f"S{i}") for i in range(8)],
+            stomp_groups=[],
+            expression_pedal=ExpressionSpec(
+                block_slot="cab", param_index=0, min_val=0.0, max_val=1.0,
+                assignment_type="volume",
+            ),
+            global_settings=GlobalSettings("1M", -80.0, "stereo"),
+            tone_description="test",
+        )
+        planner = BlockPlanner(catalog)
+        violations = planner.validate_structure(spec)
+        assert any("cab" in v.lower() for v in violations), (
+            f"Expected a violation mentioning 'cab', got: {violations}"
+        )
+
+    def test_duplicate_effect_category_returns_violation(self):
+        """validate_structure returns a message mentioning 'duplicate' when two effects share a category (Test 4)."""
+        catalog = MockCatalog(valid_hashes=VALID_HASHES)
+        spec = _make_valid_spec(effects=[
+            EffectSpec(block_hash=FX_HASH, category="Delay", column=2),
+            EffectSpec(block_hash=FX2_HASH, category="Delay", column=3),
+        ])
+        planner = BlockPlanner(catalog)
+        violations = planner.validate_structure(spec)
+        assert any("duplicate" in v.lower() for v in violations), (
+            f"Expected a violation mentioning 'duplicate', got: {violations}"
+        )
+
+    def test_multiple_violations_returned_at_once(self):
+        """validate_structure returns MULTIPLE violations in one call — does not short-circuit (Test 5)."""
+        catalog = MockCatalog(valid_hashes=VALID_HASHES)
+        # Missing amp (hash=0) + missing cab (hash=0) + duplicate effect category
+        spec = ToneSpec(
+            amp_hash=0,
+            cab_hash=0,
+            effects=[
+                EffectSpec(block_hash=FX_HASH, category="Reverb", column=2),
+                EffectSpec(block_hash=FX2_HASH, category="Reverb", column=3),
+            ],
+            scene_config=[SceneSpec(name=f"S{i}") for i in range(8)],
+            stomp_groups=[],
+            expression_pedal=ExpressionSpec(
+                block_slot="amp", param_index=0, min_val=0.0, max_val=1.0,
+                assignment_type="volume",
+            ),
+            global_settings=GlobalSettings("1M", -80.0, "stereo"),
+            tone_description="test",
+        )
+        planner = BlockPlanner(catalog)
+        violations = planner.validate_structure(spec)
+        # Must return 3 violations: missing amp, missing cab, and duplicate Reverb
+        assert len(violations) >= 3, (
+            f"Expected >= 3 violations (amp + cab + duplicate), got {len(violations)}: {violations}"
+        )

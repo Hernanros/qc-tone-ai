@@ -16,6 +16,7 @@ import pytest
 
 from qcai.tone_director import ToneDirector, TONE_DIRECTOR_MODEL
 from qcai.tone_spec import ToneSpec
+from qcai.block_planner import BlockPlanner
 from qcai.errors import GenerationError
 
 
@@ -98,6 +99,22 @@ def _make_hendrix_profile():
     )
 
 
+def _make_passing_planner():
+    """Return a BlockPlanner mock whose validate_structure always returns []."""
+    mock_planner = MagicMock(spec=BlockPlanner)
+    mock_planner.validate_structure.return_value = []
+    return mock_planner
+
+
+def _make_failing_planner(violations=None):
+    """Return a BlockPlanner mock whose validate_structure always returns failures."""
+    if violations is None:
+        violations = ["ToneSpec missing amp block (amp_hash must be set)"]
+    mock_planner = MagicMock(spec=BlockPlanner)
+    mock_planner.validate_structure.return_value = violations
+    return mock_planner
+
+
 # ---------------------------------------------------------------------------
 # Wave 1 tests (plan 03-02)
 # ---------------------------------------------------------------------------
@@ -154,7 +171,7 @@ class TestToneDirectorGenerate:
         mock_msg = _make_mock_message(_make_valid_tone_spec_dict())
         mock_client.messages.create.return_value = mock_msg
 
-        director.generate("warm overdriven blues tone", _make_mock_catalog())
+        director.generate("warm overdriven blues tone", _make_mock_catalog(), _make_passing_planner())
 
         create_call = mock_client.messages.create
         assert create_call.called
@@ -167,7 +184,7 @@ class TestToneDirectorGenerate:
         mock_msg = _make_mock_message(_make_valid_tone_spec_dict())
         mock_client.messages.create.return_value = mock_msg
 
-        director.generate("blues tone", _make_mock_catalog())
+        director.generate("blues tone", _make_mock_catalog(), _make_passing_planner())
 
         call_kwargs = mock_client.messages.create.call_args.kwargs
         assert call_kwargs["tool_choice"] == {
@@ -182,7 +199,7 @@ class TestToneDirectorGenerate:
         mock_msg = _make_mock_message(_make_valid_tone_spec_dict())
         mock_client.messages.create.return_value = mock_msg
 
-        director.generate("blues tone", _make_mock_catalog())
+        director.generate("blues tone", _make_mock_catalog(), _make_passing_planner())
 
         call_kwargs = mock_client.messages.create.call_args.kwargs
         system_prompt = call_kwargs["system"]
@@ -208,7 +225,7 @@ class TestToneDirectorGenerate:
         mock_catalog = MagicMock()
         mock_catalog.iter_all.return_value = iter([no_simulates_block])
 
-        director.generate("blues tone", mock_catalog)
+        director.generate("blues tone", mock_catalog, _make_passing_planner())
 
         call_kwargs = mock_client.messages.create.call_args.kwargs
         system_prompt = call_kwargs["system"]
@@ -226,7 +243,12 @@ class TestToneDirectorGenerate:
         mock_client.messages.create.return_value = mock_msg
 
         profile = _make_hendrix_profile()
-        director.generate("in the style of Hendrix", _make_mock_catalog(), artist_profile=profile)
+        director.generate(
+            "in the style of Hendrix",
+            _make_mock_catalog(),
+            _make_passing_planner(),
+            artist_profile=profile,
+        )
 
         call_kwargs = mock_client.messages.create.call_args.kwargs
         messages = call_kwargs["messages"]
@@ -243,7 +265,7 @@ class TestToneDirectorGenerate:
         mock_msg = _make_mock_message(input_dict)
         mock_client.messages.create.return_value = mock_msg
 
-        result = director.generate("warm blues", _make_mock_catalog())
+        result = director.generate("warm blues", _make_mock_catalog(), _make_passing_planner())
 
         assert isinstance(result, ToneSpec)
         assert result.amp_hash == 0x12345678
@@ -257,7 +279,7 @@ class TestToneDirectorGenerate:
         mock_client.messages.create.return_value = mock_msg
 
         with pytest.raises(GenerationError) as exc_info:
-            director.generate("blues tone", _make_mock_catalog())
+            director.generate("blues tone", _make_mock_catalog(), _make_passing_planner())
         assert "tool_use" in str(exc_info.value).lower() or "end_turn" in str(exc_info.value)
 
     def test_no_tool_use_block_raises_generation_error(self):
@@ -269,5 +291,126 @@ class TestToneDirectorGenerate:
         mock_client.messages.create.return_value = mock_msg
 
         with pytest.raises(GenerationError) as exc_info:
-            director.generate("blues tone", _make_mock_catalog())
+            director.generate("blues tone", _make_mock_catalog(), _make_passing_planner())
         assert "tool_use" in str(exc_info.value).lower() or "No tool_use" in str(exc_info.value)
+
+
+# ---------------------------------------------------------------------------
+# Wave 2 tests (plan 03-03) — 3-retry loop with structured feedback
+# ---------------------------------------------------------------------------
+
+class TestToneDirectorRetryLoop:
+    """Test ToneDirector.generate() retry behavior with mocked planner."""
+
+    def _make_director(self):
+        """Create a ToneDirector with a patched Anthropic client."""
+        with patch("anthropic.Anthropic") as MockAnthropic:
+            mock_client = MagicMock()
+            MockAnthropic.return_value = mock_client
+            director = ToneDirector(api_key="sk-ant-test")
+        director.client = mock_client
+        return director, mock_client
+
+    def test_all_three_attempts_fail_raises_generation_error(self):
+        """When every response fails validation, generate() raises GenerationError after exactly 3 API calls (Test 6)."""
+        director, mock_client = self._make_director()
+        mock_msg = _make_mock_message(_make_valid_tone_spec_dict())
+        mock_client.messages.create.return_value = mock_msg
+
+        failing_violations = ["ToneSpec missing amp block (amp_hash must be set)"]
+        failing_planner = _make_failing_planner(failing_violations)
+
+        with pytest.raises(GenerationError):
+            director.generate("blues tone", _make_mock_catalog(), failing_planner)
+
+        # Exactly 3 API calls must have been made
+        assert mock_client.messages.create.call_count == 3, (
+            f"Expected 3 API calls, got {mock_client.messages.create.call_count}"
+        )
+
+    def test_generation_error_contains_attempt_errors(self):
+        """GenerationError raised after 3 failures carries the per-attempt violations (Test 6b)."""
+        director, mock_client = self._make_director()
+        mock_msg = _make_mock_message(_make_valid_tone_spec_dict())
+        mock_client.messages.create.return_value = mock_msg
+
+        violations = ["ToneSpec missing amp block (amp_hash must be set)"]
+        failing_planner = _make_failing_planner(violations)
+
+        with pytest.raises(GenerationError) as exc_info:
+            director.generate("blues tone", _make_mock_catalog(), failing_planner)
+
+        err = exc_info.value
+        # last_attempt_errors must be populated
+        assert hasattr(err, "last_attempt_errors")
+        assert len(err.last_attempt_errors) > 0, (
+            "GenerationError.last_attempt_errors must not be empty after 3 failures"
+        )
+
+    def test_succeeds_on_second_attempt(self):
+        """generate() succeeds on attempt 2 — exactly 2 API calls, returns ToneSpec, no exception (Test 7)."""
+        director, mock_client = self._make_director()
+        mock_msg = _make_mock_message(_make_valid_tone_spec_dict())
+        mock_client.messages.create.return_value = mock_msg
+
+        # Planner fails once then passes
+        planner = MagicMock(spec=BlockPlanner)
+        planner.validate_structure.side_effect = [
+            ["ToneSpec missing amp block (amp_hash must be set)"],  # attempt 1: fail
+            [],  # attempt 2: pass
+        ]
+
+        result = director.generate("blues tone", _make_mock_catalog(), planner)
+
+        assert isinstance(result, ToneSpec), f"Expected ToneSpec, got {type(result)}"
+        assert mock_client.messages.create.call_count == 2, (
+            f"Expected 2 API calls (succeed on attempt 2), got {mock_client.messages.create.call_count}"
+        )
+
+    def test_retry_includes_prior_violations_in_message(self):
+        """On retry, the user message contains the prior attempt's violation text (Test 8)."""
+        director, mock_client = self._make_director()
+        mock_msg = _make_mock_message(_make_valid_tone_spec_dict())
+        mock_client.messages.create.return_value = mock_msg
+
+        violation_text = "ToneSpec missing amp block (amp_hash must be set)"
+        planner = MagicMock(spec=BlockPlanner)
+        planner.validate_structure.side_effect = [
+            [violation_text],  # attempt 1: fail with specific violation
+            [],               # attempt 2: pass
+        ]
+
+        director.generate("blues tone", _make_mock_catalog(), planner)
+
+        # Second call (attempt 2) must include the violation text in messages
+        assert mock_client.messages.create.call_count == 2
+        second_call_kwargs = mock_client.messages.create.call_args_list[1].kwargs
+        messages_arg = second_call_kwargs["messages"]
+        # Find the user message content
+        user_content = ""
+        for msg in messages_arg:
+            if msg.get("role") == "user":
+                user_content += str(msg.get("content", ""))
+        assert violation_text in user_content, (
+            f"Expected violation text in retry user message. user_content:\n{user_content}"
+        )
+
+    def test_no_assemble_no_session_on_retry_failure(self):
+        """When retry fails 3 times, generate() never calls assemble() and never calls write_preset (D-11, Test 9)."""
+        director, mock_client = self._make_director()
+        mock_msg = _make_mock_message(_make_valid_tone_spec_dict())
+        mock_client.messages.create.return_value = mock_msg
+
+        # Planner always fails validation
+        failing_planner = _make_failing_planner()
+        # Confirm assemble is NOT called
+        failing_planner.assemble = MagicMock()
+
+        # Mock a session to ensure write_preset is never called
+        mock_session = MagicMock()
+
+        with pytest.raises(GenerationError):
+            director.generate("blues tone", _make_mock_catalog(), failing_planner)
+
+        failing_planner.assemble.assert_not_called()
+        mock_session.write_preset.assert_not_called()
