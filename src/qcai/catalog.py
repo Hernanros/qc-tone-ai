@@ -24,7 +24,7 @@ from datetime import datetime, timezone
 
 from qcai.catalog_parser import parse_model_repo_payload
 from qcai.errors import BlockNotFoundError
-from qcai.models import CatalogEntry
+from qcai.models import CatalogEntry, ParamSpec
 
 logger = logging.getLogger(__name__)
 
@@ -236,14 +236,59 @@ class BlockCatalog:
     # Lookup / search
     # ------------------------------------------------------------------
 
+    def _load_params(self, block_hash: int) -> list[ParamSpec]:
+        """Load all ParamSpec rows for a given block_hash from block_params.
+
+        Args:
+            block_hash: The block's integer hash.
+
+        Returns:
+            list[ParamSpec] sorted by param_index; empty list if none stored.
+        """
+        assert self._conn is not None
+        rows = self._conn.execute(
+            "SELECT * FROM block_params WHERE block_hash = ? ORDER BY param_index",
+            (int(block_hash),),
+        ).fetchall()
+        params = []
+        for row in rows:
+            enum_raw = row["enum_values"]
+            enum_values = [v.strip() for v in enum_raw.split(",") if v.strip()] if enum_raw else []
+            params.append(ParamSpec(
+                param_index=row["param_index"],
+                param_name=row["param_name"],
+                min_val=row["min_val"],
+                max_val=row["max_val"],
+                default_val=row["default_val"],
+                unit=row["unit"],
+                param_type=row["param_type"] or "continuous",
+                enum_values=enum_values,
+                symbolic_min=row["symbolic_min"],
+                symbolic_max=row["symbolic_max"],
+            ))
+        return params
+
+    def _entry_with_params(self, row) -> CatalogEntry:
+        """Build a CatalogEntry from a blocks row and load its params.
+
+        Args:
+            row: sqlite3.Row from the blocks table.
+
+        Returns:
+            CatalogEntry with params populated from block_params table.
+        """
+        entry = CatalogEntry.from_row(row)
+        entry.params = self._load_params(entry.block_hash)
+        return entry
+
     def lookup_by_hash(self, block_hash: int) -> CatalogEntry:
-        """Look up a block by its uint32 model hash.
+        """Look up a block by its uint32 model hash, including its params.
 
         Args:
             block_hash: Integer model hash (from BlockGraph.model_hash or XML id).
 
         Returns:
-            CatalogEntry for the matching block.
+            CatalogEntry for the matching block, with params populated.
 
         Raises:
             BlockNotFoundError: If no block with this hash exists in the catalog.
@@ -255,23 +300,24 @@ class BlockCatalog:
         ).fetchone()
         if row is None:
             raise BlockNotFoundError(block_hash)
-        return CatalogEntry.from_row(row)
+        return self._entry_with_params(row)
 
     def lookup_by_category(self, category: str) -> list[CatalogEntry]:
-        """Return all blocks in a given category, ordered by name.
+        """Return all blocks in a given category, ordered by name, with params.
 
         Args:
             category: Category string (e.g. "amp", "cab", "drive").
 
         Returns:
-            list[CatalogEntry] — may be empty if category not in catalog.
+            list[CatalogEntry] with params populated — may be empty if category
+            not in catalog.
         """
         assert self._conn is not None
         rows = self._conn.execute(
             "SELECT * FROM blocks WHERE category = ? ORDER BY name",
             (category,),
         ).fetchall()
-        return [CatalogEntry.from_row(r) for r in rows]
+        return [self._entry_with_params(r) for r in rows]
 
     def search(self, query: str) -> list[CatalogEntry]:
         """Full-text search across block names and categories using FTS5.
@@ -280,7 +326,8 @@ class BlockCatalog:
             query: FTS5 query string (e.g. "clean", "cory wong").
 
         Returns:
-            list[CatalogEntry] — matching blocks; empty if no matches.
+            list[CatalogEntry] with params populated — matching blocks; empty if
+            no matches.
         """
         assert self._conn is not None
         rows = self._conn.execute(
@@ -289,7 +336,7 @@ class BlockCatalog:
             "WHERE blocks_fts MATCH ?",
             (query,),
         ).fetchall()
-        return [CatalogEntry.from_row(r) for r in rows]
+        return [self._entry_with_params(r) for r in rows]
 
     def list_categories(self) -> list[str]:
         """Return distinct categories present in the catalog, ordered alphabetically.

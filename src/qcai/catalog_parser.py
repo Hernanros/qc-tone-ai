@@ -4,19 +4,51 @@ Pure functions — no I/O, no SQLite. Fully testable with fixture bytes.
 No external dependencies — stdlib only: gzip, tarfile, io, xml.etree.ElementTree.
 
 The ModelRepo payload is a gzip+tar archive containing a single member:
-  ModelRepo.xml (~556 KB on CorOS 4.1)
+  ModelRepo.xml (~691 KB on CorOS 4.1 confirmed from live device)
+
+XML structure (confirmed from live device dump 2026-11-30):
+
+  <Models>
+    <Category id="N" name="Guitar Amplifier">
+      <Model id="123" name="Block Name" clones="456"? ...>
+        <Padding .../>
+        <Parameter name="GAIN" defaultValue="5" min="0" max="10" type="float" units="" displayPos="N"? replaces="N"? .../>
+        ...
+      </Model>
+      ...
+    </Category>
+    ...
+  </Models>
+
+Key discoveries vs original assumptions:
+  - Root element: <Models> (not <ModelRepo>)
+  - Category: from parent <Category name="..."> element (NOT an attribute on <Model>)
+  - Parameters: <Parameter> tag (NOT <Param>)
+  - Default value: defaultValue attribute (NOT default)
+  - Wire index: XML element position 0..N (NOT an index attribute)
+  - displayPos: UI display order only (NOT wire index)
+  - replaces="N": used on clone child params to identify which parent param to override
+    by its wire position (N = position in parent's param list)
+  - clones="ID": Model attribute pointing to parent model id (same as originally assumed)
 
 Two-pass algorithm:
-  Pass 1: Index all <Model> elements by id attribute -> model_map
+  Pass 1: Index all <Model> elements by id attribute -> model_map, category_map
   Pass 2: Resolve clone inheritance via _resolve_params(), build CatalogEntry objects
 
 Clone resolution (pyquadcortex PR #45): child models declare a 'clones' attribute
-pointing to a parent model id; child only declares parameter overrides. Without
+pointing to a parent model ID; child only declares parameter overrides. Without
 resolution, ~169 cab/reverb models get wrong (empty) parameter lists.
 
+The replaces="N" attribute on a child <Parameter> indicates which positional index
+in the parent's param list to override (0-based wire index).
+
 Symbolic bounds (pyquadcortex PR #66): some parameters have symbolic min/max names
-(e.g. MIN_EQ_DB, MIN_MIXER_DB). These are stored as None in min_val/max_val with
-the string stored in symbolic_min/symbolic_max.
+(e.g. MIN_EQ_DB, MIN_MIXER_DB) rather than numbers. These are stored as None in
+min_val/max_val with the string stored in symbolic_min/symbolic_max.
+
+Category normalization: <Category name="Guitar Amplifier"> is mapped to the slug
+"amp"; "Guitar Overdrive" -> "drive", etc. This normalizes human-readable category
+names into consistent short strings for catalog queries.
 
 Security:
   - Payload size guard: > 2 MB raises CatalogParseError before decompression
@@ -45,11 +77,64 @@ _ARCHETYPE_MAP = [
     ("John Mayer", "john-mayer"),
 ]
 
+# Normalize <Category name="..."> to short slug for catalog queries.
+# Partial-match keys: if the name startswith the key, use the slug.
+# Order matters: more specific first.
+_CATEGORY_SLUG_MAP = [
+    # Exact or startswith matches — most specific first
+    ("Guitar Amplifier",  "amp"),
+    ("Bass Amplifier",    "bass-amp"),
+    ("Guitar Overdrive",  "drive"),
+    ("Bass Overdrive",    "bass-drive"),
+    ("Cabsim Guitar",     "cab"),
+    ("Cabsim Bass",       "cab"),
+    ("Neural Capture",    "capture"),
+    ("Equalizer",         "eq"),
+    ("Compressor",        "compressor"),
+    ("Delay",             "delay"),
+    ("Modulation",        "modulation"),
+    ("Reverb",            "reverb"),
+    ("Wah",               "wah"),
+    ("Filter",            "filter"),
+    ("Pitch",             "pitch"),
+    ("Utility",           "utility"),
+    ("FX Loop",           "fx-loop"),
+    ("Splitter",          "splitter"),
+    ("Mixer",             "mixer"),
+    ("Morph",             "morph"),
+    ("Loopers",           "looper"),
+    ("Synth",             "synth"),
+    ("IRLoaders",         "ir-loader"),
+]
+
+
+def _normalize_category(raw_name: str) -> str:
+    """Map a <Category name="..."> string to a short slug.
+
+    Falls back to a lowercased, whitespace-stripped version of the name if
+    no prefix match is found in _CATEGORY_SLUG_MAP.
+
+    Args:
+        raw_name: The name attribute value from a <Category> element.
+
+    Returns:
+        Normalized category slug (e.g. "amp", "drive", "cab").
+    """
+    for prefix, slug in _CATEGORY_SLUG_MAP:
+        if raw_name.startswith(prefix):
+            return slug
+    # Fallback: lowercase slug derived from the raw name
+    return raw_name.lower().replace(" ", "-")
+
 
 def parse_model_repo_payload(payload_bytes: bytes) -> list[CatalogEntry]:
     """Parse raw ModelRepo payload bytes into a list of CatalogEntry objects.
 
     Pure function — no I/O, no SQLite. Testable with fixture bytes.
+
+    The payload is a gzip+tar archive containing a single member: ModelRepo.xml.
+    The XML structure uses <Category> elements as containers for <Model> elements,
+    with <Parameter> children describing each block's parameters.
 
     Args:
         payload_bytes: Raw bytes from ModelRepoMessage.model_repo_payload.
@@ -71,19 +156,40 @@ def parse_model_repo_payload(payload_bytes: bytes) -> list[CatalogEntry]:
     except ET.ParseError as exc:
         raise CatalogParseError(f"ModelRepo.xml parse failed: {exc}") from exc
 
-    # Pass 1: index all Model elements by id
+    # Pass 1: index all Model elements by id, also record their category
+    # Supports both real XML structure (<Category><Model>) and simplified fixture
+    # structure (<ModelRepo><Model category="amp">).
     model_map: dict[str, ET.Element] = {}
-    for elem in root.iter("Model"):
-        model_id = elem.get("id")
-        if model_id:
-            model_map[model_id] = elem
+    category_map: dict[str, str] = {}  # model_id -> category slug
+
+    # Real XML: Models root with Category children
+    for category_elem in root.iter("Category"):
+        raw_category_name = category_elem.get("name", "unknown")
+        cat_slug = _normalize_category(raw_category_name)
+        for model_elem in category_elem.findall("Model"):
+            model_id = model_elem.get("id")
+            if model_id:
+                model_map[model_id] = model_elem
+                category_map[model_id] = cat_slug
+
+    # Simplified fixture format: <ModelRepo><Model category="amp"> (no Category wrapper)
+    # Also handles any Model elements that weren't inside a Category (edge cases)
+    for model_elem in root.findall("Model"):
+        model_id = model_elem.get("id")
+        if model_id and model_id not in model_map:
+            model_map[model_id] = model_elem
+            # In fixture format, category is an attribute on the Model element
+            raw_cat = model_elem.get("category", "unknown")
+            category_map[model_id] = raw_cat
+
     logger.debug("catalog_parser: indexed %d Model elements", len(model_map))
 
     # Pass 2: resolve inheritance and build CatalogEntry objects
     entries: list[CatalogEntry] = []
     for model_id, elem in model_map.items():
         resolved_params = _resolve_params(elem, model_map)
-        entry = _build_entry(model_id, elem, resolved_params)
+        category = category_map.get(model_id, "unknown")
+        entry = _build_entry(model_id, elem, resolved_params, category)
         entries.append(entry)
 
     logger.debug("catalog_parser: built %d CatalogEntry objects", len(entries))
@@ -144,6 +250,9 @@ def _resolve_params(
     resolve the parent's params first, then apply this element's overrides.
     Base case (no clones): parse own params directly.
 
+    Clone resolution uses the replaces="N" attribute on child <Parameter> elements
+    to identify which wire position in the parent's param list to override.
+
     Args:
         elem: The <Model> element to resolve params for.
         model_map: Dict mapping model id strings to their ET.Element.
@@ -161,33 +270,59 @@ def _resolve_params(
 
 
 def _parse_own_params(elem: ET.Element) -> list[ParamSpec]:
-    """Parse <Param> children of a <Model> element into a list of ParamSpec.
+    """Parse <Parameter> (or legacy <Param>) children of a <Model> element.
+
+    Supports two XML formats:
+    - Real device XML: <Parameter name="GAIN" defaultValue="5" min="0" max="10" type="float" .../>
+    - Simplified fixture XML: <Param index="0" name="Gain" default="0.5" min="0" max="1" .../>
+
+    Wire index is the XML element position (0-based). The index/displayPos attributes
+    are NOT the wire index — they are display ordering hints.
 
     Args:
-        elem: A <Model> ET.Element whose <Param> children to parse.
+        elem: A <Model> ET.Element whose <Parameter> or <Param> children to parse.
 
     Returns:
-        list[ParamSpec] sorted by param_index.
+        list[ParamSpec] with param_index = XML element position (wire order).
     """
     params: list[ParamSpec] = []
-    for i, param_elem in enumerate(elem.findall("Param")):
-        # index attribute is the wire index; fall back to enumeration position
-        try:
-            param_index = int(param_elem.get("index", str(i)))
-        except ValueError:
-            param_index = i
 
-        param_name = param_elem.get("name", f"param_{param_index}")
+    # Try real XML format (<Parameter>) first; fall back to fixture format (<Param>)
+    param_children = elem.findall("Parameter")
+    if not param_children:
+        param_children = elem.findall("Param")
+
+    for wire_index, param_elem in enumerate(param_children):
+        param_name = param_elem.get("name", f"param_{wire_index}")
         param_type = param_elem.get("type", "continuous")
-        unit = param_elem.get("unit")
+        unit = param_elem.get("units") or param_elem.get("unit")  # real: units; fixture: unit
 
-        min_val, symbolic_min = _parse_float_or_none(param_elem.get("min"))
-        max_val, symbolic_max = _parse_float_or_none(param_elem.get("max"))
-        default_val, _ = _parse_float_or_none(param_elem.get("default"))
+        # Real XML: defaultValue; fixture XML: default
+        default_raw = param_elem.get("defaultValue") or param_elem.get("default")
+        min_raw = param_elem.get("min")
+        max_raw = param_elem.get("max")
 
-        # enum_values: space- or comma-separated values attribute (comboBox/switch types)
-        enum_raw = param_elem.get("values", "")
+        min_val, symbolic_min = _parse_float_or_none(min_raw)
+        max_val, symbolic_max = _parse_float_or_none(max_raw)
+        default_val, _ = _parse_float_or_none(default_raw)
+
+        # enum_values: stepNames (real XML) or values (fixture)
+        step_names = param_elem.get("stepNames", "")
+        values_raw = param_elem.get("values", "")
+        enum_raw = step_names or values_raw
         enum_values: list[str] = [v.strip() for v in enum_raw.split(",") if v.strip()] if enum_raw else []
+
+        # Fixture format: index attribute can override wire position for explicit ordering
+        # (used by the synthetic fixture's <Param index="0" ...> elements)
+        explicit_index = param_elem.get("index")
+        if explicit_index is not None:
+            try:
+                param_index = int(explicit_index)
+            except ValueError:
+                param_index = wire_index
+        else:
+            # Real XML: wire_index is the position in the XML (0, 1, 2...)
+            param_index = wire_index
 
         params.append(ParamSpec(
             param_index=param_index,
@@ -210,9 +345,9 @@ def _apply_replaces(
 ) -> list[ParamSpec]:
     """Overlay a child element's param overrides onto the parent's param list.
 
-    For each <Param> in child_elem, parse it and override the matching index
-    in the base_params dict. Params not referenced by the child are inherited
-    unchanged from the parent.
+    Uses the replaces="N" attribute on each child <Parameter> to identify which
+    wire index in the parent param list to override. If no replaces attribute is
+    present, falls back to matching by XML position (fixture format compatibility).
 
     Args:
         base_params: Fully resolved params from the parent model.
@@ -224,16 +359,65 @@ def _apply_replaces(
     # Build a mutable dict keyed on param_index from parent params
     param_dict: dict[int, ParamSpec] = {p.param_index: p for p in base_params}
 
-    # Parse child's own params and override matching indices
-    child_params = _parse_own_params(child_elem)
-    for child_param in child_params:
-        param_dict[child_param.param_index] = child_param
+    # Try real XML format (<Parameter>) first; fall back to fixture format (<Param>)
+    param_children = child_elem.findall("Parameter")
+    if not param_children:
+        param_children = child_elem.findall("Param")
+
+    for child_pos, param_elem in enumerate(param_children):
+        # Real XML uses replaces="N" to identify which parent param to override
+        replaces_raw = param_elem.get("replaces")
+        if replaces_raw is not None:
+            try:
+                target_index = int(replaces_raw)
+            except ValueError:
+                target_index = child_pos
+        else:
+            # Fixture format: index attribute or position-based
+            explicit_index = param_elem.get("index")
+            if explicit_index is not None:
+                try:
+                    target_index = int(explicit_index)
+                except ValueError:
+                    target_index = child_pos
+            else:
+                target_index = child_pos
+
+        param_name = param_elem.get("name", f"param_{target_index}")
+        param_type = param_elem.get("type", "continuous")
+        unit = param_elem.get("units") or param_elem.get("unit")
+
+        default_raw = param_elem.get("defaultValue") or param_elem.get("default")
+        min_raw = param_elem.get("min")
+        max_raw = param_elem.get("max")
+
+        min_val, symbolic_min = _parse_float_or_none(min_raw)
+        max_val, symbolic_max = _parse_float_or_none(max_raw)
+        default_val, _ = _parse_float_or_none(default_raw)
+
+        step_names = param_elem.get("stepNames", "")
+        values_raw = param_elem.get("values", "")
+        enum_raw = step_names or values_raw
+        enum_values: list[str] = [v.strip() for v in enum_raw.split(",") if v.strip()] if enum_raw else []
+
+        param_dict[target_index] = ParamSpec(
+            param_index=target_index,
+            param_name=param_name,
+            min_val=min_val,
+            max_val=max_val,
+            default_val=default_val,
+            unit=unit,
+            param_type=param_type,
+            enum_values=enum_values,
+            symbolic_min=symbolic_min,
+            symbolic_max=symbolic_max,
+        )
 
     return sorted(param_dict.values(), key=lambda p: p.param_index)
 
 
 def _build_entry(
-    model_id: str, elem: ET.Element, params: list[ParamSpec]
+    model_id: str, elem: ET.Element, params: list[ParamSpec], category: str
 ) -> CatalogEntry:
     """Build a CatalogEntry from a resolved <Model> element.
 
@@ -241,12 +425,13 @@ def _build_entry(
         model_id: The string id attribute from the <Model> element.
         elem: The <Model> ET.Element.
         params: Pre-resolved list of ParamSpec (after clone inheritance).
+        category: Normalized category slug (from parent <Category> element
+            or from Model's category attribute in fixture format).
 
     Returns:
         CatalogEntry with block_hash, name, category, archetype flags, and params.
     """
     name = elem.get("name", "")
-    category = elem.get("category", "unknown")
 
     # Archetype detection: check for artist name substrings in block name
     is_archetype = False
