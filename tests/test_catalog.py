@@ -1,31 +1,16 @@
 """Tests for BlockCatalog: seed_if_needed, lookup, FTS5 search, Archetype coverage.
 
-Wave 0 stub — imports will fail until plan 02-03 implements qcai.catalog.
-Module-level skip guard: if qcai.catalog is not yet implemented, all tests
-in this file are skipped (not errored) at collection time.
-
 Offline tests — no QC device required. Uses model_repo_mini.xml fixture bytes.
 """
 
-import gzip
 import io
 import pathlib
 import tarfile
 
 import pytest
 
-try:
-    from qcai.catalog import BlockCatalog
-    _CATALOG_AVAILABLE = True
-except (ImportError, ModuleNotFoundError):
-    _CATALOG_AVAILABLE = False
-
+from qcai.catalog import BlockCatalog
 from qcai.errors import BlockNotFoundError
-
-pytestmark = pytest.mark.skipif(
-    not _CATALOG_AVAILABLE,
-    reason="qcai.catalog not yet implemented (plan 02-03)",
-)
 
 
 # ---------------------------------------------------------------------------
@@ -110,16 +95,51 @@ class TestArchetypeBlocks:
 
     def test_archetype_cory_wong(self, seeded_catalog):
         """KB-02: Cory Wong block present in catalog; is_archetype=True."""
-        pytest.skip("catalog not yet implemented — waiting for plan 02-03")
+        # model_repo_mini.xml id=9001: "Cory Wong The Clean Machine"
+        entry = seeded_catalog.lookup_by_hash(9001)
+        assert entry.is_archetype is True
+        assert entry.archetype_plugin == "cory-wong"
 
     def test_archetype_tim_henson(self, seeded_catalog):
         """KB-03: Tim Henson block present in catalog; is_archetype=True."""
-        pytest.skip("catalog not yet implemented — waiting for plan 02-03")
+        # model_repo_mini.xml id=9002: "Tim Henson Roses"
+        entry = seeded_catalog.lookup_by_hash(9002)
+        assert entry.is_archetype is True
+        assert entry.archetype_plugin == "tim-henson"
 
     def test_archetype_plini(self, seeded_catalog):
         """KB-04: Plini block present in catalog; is_archetype=True."""
-        pytest.skip("catalog not yet implemented — waiting for plan 02-03")
+        # model_repo_mini.xml id=9003: "Plini Clean"
+        entry = seeded_catalog.lookup_by_hash(9003)
+        assert entry.is_archetype is True
+        assert entry.archetype_plugin == "plini"
 
     def test_archetype_john_mayer(self, seeded_catalog):
         """KB-05: John Mayer block present in catalog; is_archetype=True."""
-        pytest.skip("catalog not yet implemented — waiting for plan 02-03")
+        # model_repo_mini.xml id=9004: "John Mayer Smooth Operator"
+        entry = seeded_catalog.lookup_by_hash(9004)
+        assert entry.is_archetype is True
+        assert entry.archetype_plugin == "john-mayer"
+
+    def test_fts_search_returns_results(self, seeded_catalog):
+        """FTS5 search('clean') returns results after seed — blocks_fts rebuilt."""
+        results = seeded_catalog.search("clean")
+        assert len(results) > 0
+
+    def test_list_categories_returns_categories(self, seeded_catalog):
+        """list_categories() returns a non-empty list of category strings."""
+        categories = seeded_catalog.list_categories()
+        assert "amp" in categories
+        assert len(categories) > 1
+
+    def test_close_and_reopen(self, tmp_path, mini_payload):
+        """close() sets _conn to None; open() again reconnects without error."""
+        catalog = BlockCatalog(tmp_path / "reopen_test.db")
+        catalog.open()
+        catalog.seed_if_needed(mini_payload, "4.1.0-test")
+        catalog.close()
+        assert catalog._conn is None
+        catalog.open()  # Should not raise
+        results = catalog.lookup_by_category("amp")
+        assert len(results) > 0
+        catalog.close()
