@@ -2,16 +2,16 @@
 gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
-status: planned
+status: in_progress
 stopped_at: null
-last_updated: "2026-11-30T17:30:00.000Z"
-last_activity: 2026-11-30 — Phase 3 planning complete; 4 wave plans (03-01..03-04) written; AIGEN-01..06 all covered; ready for execute-phase 3
+last_updated: "2026-11-30T16:58:00Z"
+last_activity: 2026-11-30 — Phase 3 plan 03-01 complete; Wave 0 scaffold done; ToneSpec, stubs, errors, test skeletons committed
 progress:
   total_phases: 5
   completed_phases: 2
   total_plans: 15
-  completed_plans: 11
-  percent: 40
+  completed_plans: 12
+  percent: 44
 ---
 
 # Project State
@@ -25,12 +25,12 @@ See: .planning/PROJECT.md (updated 2026-11-29)
 
 ## Current Position
 
-Phase: 3 of 5 (AI Generation) — PLANNED, ready for execution
-Plan: Phase 3 all 4 plans written (03-01..03-04 across 4 waves); AIGEN-01..06 covered
-Status: Phase 3 planning complete — discuss, research, validation, and 4 wave plans all done; execute-phase 3 is next
-Last activity: 2026-11-30 — Phase 3 planning complete; ToneDirector+BlockPlanner+AIBankManager+CLI wired across 4 waves
+Phase: 3 of 5 (AI Generation) — IN PROGRESS
+Plan: 03-01 complete; 03-02 is next (Wave 1 Core Generation)
+Status: Wave 0 scaffold complete — ToneSpec, stubs, error types, test skeletons all committed; anthropic dep installed
+Last activity: 2026-11-30 — Plan 03-01 complete; 9 files created, 2 modified; 22 tests green; all 4 gates pass
 
-Progress: [████████░░] 80%
+Progress: [████████░░] 84%
 
 ## Performance Metrics
 
@@ -103,6 +103,12 @@ Recent decisions affecting current work:
 - 02-05: Category comes from parent <Category name="Guitar Amplifier"> element (NOT a Model attribute); _normalize_category() maps to slug "amp"
 - 02-05: Real XML uses <Parameter defaultValue="..."> (not <Param default="...">); clone overrides use replaces="N" for target wire index
 - 02-05: lookup_by_hash/lookup_by_category/search return CatalogEntry with params populated via _load_params() — from_row alone gives empty params
+- 03-01: ToneSpec is layer-neutral — no anthropic/codec/_pb2 imports; safe to import from any layer
+- 03-01: build_tone_spec_schema() uses amp_hash/cab_hash as integer type (D-01/D-02); 633-block catalog injected via system prompt, not schema
+- 03-01: scene_config enforces minItems=8/maxItems=8 in schema (always 8 scenes A-H)
+- 03-01: NoAvailableSlotError default message text fixed per D-10 for verbatim CLI display
+- 03-01: BANK_G_SLOTS=range(48,56) / BANK_H_SLOTS=range(56,64) assumed — verify on hardware in Wave 1
+- 03-01: QCToneAIError added as root exception class (was missing from prior errors.py)
 - 02-05: CONFIRMED Archetype wire-index order (from live QC 2026-11-30):
   - cory-wong / D.I. Funk Console: [0]COMP [1]ATTACK [2]TUBE SAT [3]HIGH PASS [4]LOW PASS [5]LOWS [6]LOWS FREQ [7]MIDS [8]MIDS FREQ [9]HIGHS [10]HIGHS FREQ [11]OUTPUT
   - cory-wong / The Clean Machine: [0]BRIGHT [1]VOLUME [2]BASS [3]MIDDLE [4]TREBLE [5]OUTPUT [6]PRESENCE
@@ -126,6 +132,6 @@ None yet.
 
 ## Session Continuity
 
-Last session: 2026-11-30T16:42:54.318Z
-Stopped at: context exhaustion at 76% (2026-11-30)
+Last session: 2026-11-30T16:58:00Z
+Stopped at: Completed 03-01-PLAN.md
 Resume file: None

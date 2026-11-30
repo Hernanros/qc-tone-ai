@@ -97,7 +97,7 @@ Plans:
   6. Generated presets include global settings: input impedance, noise gate threshold, and output routing
 
 **Plans**:
-- [ ] 03-01-PLAN.md — Wave 0 Scaffold: ToneSpec dataclasses + schema builder, source/test stubs, errors.py additions *(no deps)*
+- [x] 03-01-PLAN.md — Wave 0 Scaffold: ToneSpec dataclasses + schema builder, source/test stubs, errors.py additions *(no deps)*
 - [ ] 03-02-PLAN.md — Wave 1 Core Generation: ToneDirector.generate() (Anthropic tool_use) + BlockPlanner.assemble() hash validation + expression pedal/stomp wiring *(blocked on 03-01)*
 - [ ] 03-03-PLAN.md — Wave 2 Validation & Bank Management: validate_structure() retry loop, AIBankManager slot tracking, session.write_preset slot param *(blocked on 03-02)*
 - [ ] 03-04-PLAN.md — Wave 3 CLI Integration: `qc build` command + block summary output, integration test, hardware gate *(blocked on 03-03, autonomous: false)*
@@ -149,6 +149,6 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5
 |-------|----------------|--------|-----------|
 | 1. Protocol Foundation | 6/6 | Complete ✓ | 2026-11-30 — qc read ✓, round-trip ✓, 81 tests green |
 | 2. Knowledge Base | 5/5 | Complete ✓ | 2026-11-30 — 633-block catalog seeded from live QC; Archetype blocks confirmed; wire-index order documented; 119 offline + 3 HW tests green |
-| 3. AI Generation | 0/TBD | Not started | - |
+| 3. AI Generation | 1/4 | In Progress | 03-01 complete 2026-11-30 |
 | 4. Cortex Cloud | 0/TBD | Not started | - |
 | 5. CLI & Integration | 0/TBD | Not started | - |
