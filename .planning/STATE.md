@@ -2,16 +2,16 @@
 gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
-status: in_progress
-stopped_at: phase-planned — Phase 2 Knowledge Base planned (5 plans, ready to execute)
-last_updated: "2026-11-30T14:00:00.000Z"
-last_activity: 2026-11-30 — Phase 1 hardware verified (qc read ✓, round-trip ✓, 81 tests green); Phase 2 planned (5 plans in 3 waves)
+status: "executing — Phase 2 plan 1 of 5 complete"
+stopped_at: Phase 2 Plan 02-01 complete — Wave 0 foundation (errors, models, stubs, fixture XML)
+last_updated: "2026-11-30T13:06:09Z"
+last_activity: 2026-11-30 — Phase 2 plan 02-01 executed; Wave 0 foundation complete
 progress:
   total_phases: 5
   completed_phases: 1
   total_plans: 5
-  completed_plans: 0
-  percent: 20
+  completed_plans: 1
+  percent: 23
 ---
 
 # Project State
@@ -26,11 +26,11 @@ See: .planning/PROJECT.md (updated 2026-11-29)
 ## Current Position
 
 Phase: 2 of 5 (Knowledge Base)
-Plan: 0 of 5 — ready to execute (5 plans in 3 waves)
-Status: phase-planned — ready for /gsd:execute-phase 2
-Last activity: 2026-11-30 — Phase 1 hardware verified; Phase 2 planned
+Plan: 1 of 5 complete — Wave 0 foundation done; Wave 1 plans 02-02 through 02-04 ready
+Status: executing — Phase 2 plan 1 of 5 complete
+Last activity: 2026-11-30 — Phase 2 plan 02-01 executed; errors.py, models.py dataclasses, Wave 0 test stubs
 
-Progress: [██░░░░░░░░] 20%
+Progress: [███░░░░░░░] 23%
 
 ## Performance Metrics
 
@@ -45,6 +45,7 @@ Progress: [██░░░░░░░░] 20%
 | Phase | Plans | Total | Avg/Plan |
 |-------|-------|-------|----------|
 | 1. Protocol Foundation | 6 | 68 min | 11 min |
+| 2. Knowledge Base | 1 | 10 min | 10 min |
 
 **Recent Trend:**
 
@@ -83,6 +84,11 @@ Recent decisions affecting current work:
 - 01-06: write_preset wraps BinaryPreset in GridMessage — device expects proto field not raw bytes in GridMessage.preset
 - 01-06: CortexMessageType.Grid = 1 confirmed from ProductionAutomation.proto — used as pa.CortexMessageType.Grid in _send_message
 - 01-06: autouse module-level fixture for HW skip — pytest.skip(allow_module_level=True) in scope=module fixture is idiomatic for env-var gating
+- 02-01: BlockNotFoundError and ArtistNotFoundError inherit KeyError (not RuntimeError) — consistent with Python mapping/dict convention; allows callers to use except KeyError generically
+- 02-01: CatalogEntry.from_row casts block_hash via int(row["block_hash"]) — protobuf uint32 safety per RESEARCH.md Pitfall 6
+- 02-01: Wave 0 test stubs use module-level pytestmark skipif guard (not per-test) — cleaner collection output; stubs skip as a unit
+- 02-01: mini_payload fixture in test_catalog.py uses gzip+tar wrapping matching parse_model_repo_payload expected format — ready for plan 02-02 green phase
+- 02-01: test_catalog_hw.py imports BlockCatalog with try/except fallback to None — allows hardware skeleton to be collected and skipped before plan 02-03 ships
 
 ### Pending Todos
 
@@ -101,6 +107,6 @@ None yet.
 
 ## Session Continuity
 
-Last session: 2026-11-30T14:00:00.000Z
-Stopped at: phase-planned — Phase 2 Knowledge Base, 5 plans ready
-Resume file: .planning/phases/02-knowledge-base/ (5 plans — run /gsd:execute-phase 2)
+Last session: 2026-11-30T13:06:09Z
+Stopped at: Phase 2 Plan 02-01 complete — Wave 0 foundation (errors, models, stubs, fixture XML, hw skeleton)
+Resume file: .planning/phases/02-knowledge-base/02-02-PLAN.md (Wave 1 — catalog_parser)

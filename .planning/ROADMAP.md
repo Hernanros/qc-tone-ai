@@ -54,7 +54,7 @@ Plans:
 **Plans**: 5 plans
 Plans:
 **Wave 1**
-- [ ] 02-01-PLAN.md — Scaffold: errors.py, models.py dataclasses (ParamSpec, CatalogEntry, ArtistProfile), test stubs, fixture XML, hardware test skeleton
+- [x] 02-01-PLAN.md — Scaffold: errors.py, models.py dataclasses (ParamSpec, CatalogEntry, ArtistProfile), test stubs, fixture XML, hardware test skeleton
 - [ ] 02-02-PLAN.md — Parser: catalog_parser.py pure XML transform with two-pass clone resolution and symbolic bound handling *(blocked on 02-01)*
 
 **Wave 2** *(blocked on Wave 1 completion)*
@@ -117,7 +117,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
 | 1. Protocol Foundation | 6/6 | Complete ✓ | 2026-11-30 — qc read ✓, round-trip ✓, 81 tests green |
-| 2. Knowledge Base | 0/5 | Ready to execute | 5 plans planned 2026-11-30 |
+| 2. Knowledge Base | 1/5 | Executing — Wave 0 complete | 02-01 done 2026-11-30 |
 | 3. AI Generation | 0/TBD | Not started | - |
 | 4. Cortex Cloud | 0/TBD | Not started | - |
 | 5. CLI & Integration | 0/TBD | Not started | - |
