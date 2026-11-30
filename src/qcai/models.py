@@ -126,3 +126,65 @@ class PresetGraph:
     zsk_7182_applied: bool = False
     side_chain_follow_exists: bool = False
     hash: int = 0
+
+
+# ---------------------------------------------------------------------------
+# Phase 2 — Knowledge Base dataclasses
+# ---------------------------------------------------------------------------
+
+
+@dataclass
+class ParamSpec:
+    """One block parameter specification from the device catalog."""
+
+    param_index: int
+    param_name: str
+    min_val: Optional[float] = None           # None if symbolic bound
+    max_val: Optional[float] = None           # None if symbolic bound
+    default_val: Optional[float] = None
+    unit: Optional[str] = None                # "dB", "Hz", "%", "enum"
+    param_type: str = "continuous"            # "continuous"|"switch"|"comboBox"|"empty"
+    enum_values: list = field(default_factory=list)   # for comboBox/switch types
+    symbolic_min: Optional[str] = None       # e.g. "MIN_EQ_DB"
+    symbolic_max: Optional[str] = None
+
+
+@dataclass
+class CatalogEntry:
+    """One block entry from the device catalog."""
+
+    block_hash: int                            # uint32 — Model.id from XML
+    name: str
+    category: str                              # "amp", "cab", "drive", "delay", etc.
+    is_archetype: bool = False
+    archetype_plugin: Optional[str] = None    # "cory-wong" | "tim-henson" | "plini" | "john-mayer"
+    fw_version: str = ""
+    params: list = field(default_factory=list)   # list[ParamSpec]
+
+    @classmethod
+    def from_row(cls, row) -> "CatalogEntry":
+        """Construct from a sqlite3.Row (no params — load separately if needed)."""
+        return cls(
+            block_hash=int(row["block_hash"]),
+            name=row["name"],
+            category=row["category"],
+            is_archetype=bool(row["is_archetype"]),
+            archetype_plugin=row["archetype_plugin"],
+            fw_version=row["fw_version"],
+        )
+
+
+@dataclass
+class ArtistProfile:
+    """One artist tone profile entry."""
+
+    artist_id: str                               # e.g. "cory-wong"
+    name: str                                    # "Cory Wong"
+    era: str                                     # "2010s"
+    style_tags: list = field(default_factory=list)       # ["funk", "clean", "single-coil"]
+    tone_category: str = "clean"                 # "clean"|"crunch"|"high-gain"|"ambient"|"funk-rb"
+    preferred_amp_categories: list = field(default_factory=list)
+    preferred_archetype: Optional[str] = None   # "cory-wong" if relevant
+    signal_chain_template: list = field(default_factory=list)   # ["drive","amp","cab","reverb"]
+    parameter_hints: list = field(default_factory=list)   # list[dict]
+    description: str = ""
