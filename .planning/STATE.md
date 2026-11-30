@@ -3,15 +3,15 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
 status: in_progress
-stopped_at: checkpoint:human-verify — Phase 1 gate (qc read + QCAI_HW_TEST=1 round-trip test)
-last_updated: "2026-11-30T11:00:00.000Z"
-last_activity: 2026-11-30 — Plan 01-06 complete (pending hw verify); _format_preset D-05, write_preset, round-trip test; 81 offline tests passing
+stopped_at: phase-planned — Phase 2 Knowledge Base planned (5 plans, ready to execute)
+last_updated: "2026-11-30T14:00:00.000Z"
+last_activity: 2026-11-30 — Phase 1 hardware verified (qc read ✓, round-trip ✓, 81 tests green); Phase 2 planned (5 plans in 3 waves)
 progress:
   total_phases: 5
-  completed_phases: 0
-  total_plans: 1
-  completed_plans: 6
-  percent: 10
+  completed_phases: 1
+  total_plans: 5
+  completed_plans: 0
+  percent: 20
 ---
 
 # Project State
@@ -21,16 +21,16 @@ progress:
 See: .planning/PROJECT.md (updated 2026-11-29)
 
 **Core value:** You describe a sound or name an artist, and the system builds a complete, playable Quad Cortex preset — no manual dialing required.
-**Current focus:** Phase 1 — Protocol Foundation
+**Current focus:** Phase 2 — Knowledge Base
 
 ## Current Position
 
-Phase: 1 of 5 (Protocol Foundation)
-Plan: 6 of 6 in current phase (01-06 automated tasks complete — awaiting hardware verification checkpoint)
-Status: checkpoint:human-verify — Phase 1 acceptance gate
-Last activity: 2026-11-30 — Plan 01-06 complete (automated tasks); _format_preset (D-05), write_preset (D-04 alive() probe), hardware round-trip test; 81 offline tests passing
+Phase: 2 of 5 (Knowledge Base)
+Plan: 0 of 5 — ready to execute (5 plans in 3 waves)
+Status: phase-planned — ready for /gsd:execute-phase 2
+Last activity: 2026-11-30 — Phase 1 hardware verified; Phase 2 planned
 
-Progress: [█░░░░░░░░░] 10%
+Progress: [██░░░░░░░░] 20%
 
 ## Performance Metrics
 
@@ -90,7 +90,7 @@ None yet.
 
 ### Blockers/Concerns
 
-- Phase 2 readiness: Archetype parameter schemas (exact names/ranges for Cory Wong, Tim Henson, Plini, John Mayer as QC blocks) must be resolved via live device inspection during Phase 2
+- Phase 2 execution: Archetype wire-index order (param_index → knob mapping) is LOW confidence — must be confirmed from live ModelRepo.xml dump during plan 02-05 hardware gate
 - Phase 4 readiness: Cortex Cloud Playwright selectors are fragile — plan for semantic selectors only (`data-testid`, `aria-label`) and adapter isolation
 
 ## Deferred Items
@@ -101,6 +101,6 @@ None yet.
 
 ## Session Continuity
 
-Last session: 2026-11-30T11:00:00.000Z
-Stopped at: checkpoint:human-verify — Phase 1 gate (run qc read with QC connected; run QCAI_HW_TEST=1 pytest tests/hardware/test_round_trip.py -v)
-Resume file: .planning/phases/01-protocol-foundation/01-06-PLAN.md (checkpoint — resume after hardware verification)
+Last session: 2026-11-30T14:00:00.000Z
+Stopped at: phase-planned — Phase 2 Knowledge Base, 5 plans ready
+Resume file: .planning/phases/02-knowledge-base/ (5 plans — run /gsd:execute-phase 2)

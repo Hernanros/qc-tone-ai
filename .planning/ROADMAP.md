@@ -51,7 +51,23 @@ Plans:
   3. Each Archetype plugin entry exposes preamp, power amp, cab, and effects parameters with correct names and value ranges
   4. The artist profile vocabulary covers at least 15 guitarists spanning clean, crunch, high-gain, ambient, and funk/R&B categories
   5. Catalog queries for a block ID that does not exist return a typed error — there is no silent None return
-**Plans**: TBD
+**Plans**: 5 plans
+Plans:
+**Wave 1**
+- [ ] 02-01-PLAN.md — Scaffold: errors.py, models.py dataclasses (ParamSpec, CatalogEntry, ArtistProfile), test stubs, fixture XML, hardware test skeleton
+- [ ] 02-02-PLAN.md — Parser: catalog_parser.py pure XML transform with two-pass clone resolution and symbolic bound handling *(blocked on 02-01)*
+
+**Wave 2** *(blocked on Wave 1 completion)*
+- [ ] 02-03-PLAN.md — Catalog + Session: BlockCatalog SQLite manager + SessionManager ModelRepo payload capture *(blocked on 02-01, 02-02)*
+- [ ] 02-04-PLAN.md — Artists: ArtistProfiles manager + 15-entry artists.json covering all 5 tone categories *(blocked on 02-01)*
+
+**Wave 3** *(blocked on Wave 2 completion)*
+- [ ] 02-05-PLAN.md — Hardware gate: live device seed verification, Archetype presence, XML dump + wire-index confirmation *(blocked on 02-03, 02-04)*
+
+**Cross-cutting constraints:**
+- All SQL must use parameterized queries — no f-string formatting (enforced in 02-03, 02-04 acceptance criteria)
+- catalog_parser.py is pure — no I/O, no state, no side effects (02-02)
+- Idempotency key is `fw_version`, not payload hash (02-03)
 
 ### Phase 3: AI Generation
 **Goal**: Natural language descriptions produce valid, fully-configured QC presets that can be pushed to the device
@@ -100,8 +116,8 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
-| 1. Protocol Foundation | 6/6 | checkpoint:human-verify | Phase 1 gate: qc read + round-trip test on live QC |
-| 2. Knowledge Base | 0/TBD | Not started | - |
+| 1. Protocol Foundation | 6/6 | Complete ✓ | 2026-11-30 — qc read ✓, round-trip ✓, 81 tests green |
+| 2. Knowledge Base | 0/5 | Ready to execute | 5 plans planned 2026-11-30 |
 | 3. AI Generation | 0/TBD | Not started | - |
 | 4. Cortex Cloud | 0/TBD | Not started | - |
 | 5. CLI & Integration | 0/TBD | Not started | - |
