@@ -6,6 +6,8 @@ Errors go to stderr; data output (qc read block summary) goes to stdout.
 
 D-03: DeviceLostError is caught here — surfaces clean error message to stderr
       and exits non-zero. No auto-reconnect.
+D-05: _format_preset() is a pure function — no transport, no I/O, no session.
+      Takes a PresetGraph, returns a human-readable string.
 """
 
 import sys
@@ -13,8 +15,71 @@ import sys
 import click
 
 from qcai.codec import ProtobufCodec
+from qcai.models import PresetGraph
 from qcai.session import SessionManager
 from qcai.transport import DeviceConflictError, DeviceNotFoundError, DeviceLostError
+
+
+def _format_preset(graph: PresetGraph) -> str:
+    """Format a PresetGraph as a human-readable block summary string (D-05).
+
+    Pure function — no transport, no I/O, no session knowledge.
+    Row numbers in output are 1-based (wire 0 → display 1).
+    Block hashes shown as 0x{hash:08X}. Phase 1: no block name lookup (Phase 2).
+
+    Args:
+        graph: PresetGraph to format.
+
+    Returns:
+        Multi-line string with preset header, chain/block table, scenes, stomps.
+    """
+    lines = []
+
+    # Line 1: Preset header
+    lines.append(f'Preset: "{graph.name}"')
+
+    # Line 2: Metadata — default scene label
+    if graph.scene_labels and len(graph.scene_labels) > graph.default_scene:
+        scene_label = graph.scene_labels[graph.default_scene] or str(graph.default_scene)
+    else:
+        scene_label = str(graph.default_scene)
+    lines.append(
+        f"Tempo: {graph.tempo} BPM | Vol: {graph.volume:.2f} | Default Scene: {scene_label}"
+    )
+
+    # Line 3: Horizontal rule
+    lines.append("─" * 50)
+
+    # Per-chain block table
+    for chain in graph.chains:
+        lines.append(
+            f"Row {chain.row + 1} [IN: {chain.in_portid} → OUT: {chain.out_portid}]"
+        )
+        for block in chain.blocks:
+            lines.append(
+                f"  Col {block.column + 1}  block:0x{block.model_hash:08X}  [params: {len(block.params)}]"
+            )
+
+    # Blank line before scenes footer
+    lines.append("")
+
+    # Scenes footer — 8 scenes A-H
+    scene_parts = []
+    for i in range(8):
+        label = ""
+        if graph.scene_labels and i < len(graph.scene_labels):
+            label = graph.scene_labels[i]
+        scene_parts.append(f"{chr(65 + i)}:{label if label else '—'}")
+    lines.append("Scenes: " + "  ".join(scene_parts))
+
+    # Stomps line — only if assignments present
+    if graph.stomp_assignments:
+        stomp_parts = []
+        for sa in graph.stomp_assignments:
+            stomp_parts.append(f"{chr(65 + sa.stomp_index)}→row{sa.row}:col{sa.column}")
+        lines.append("Stomps: " + " ".join(stomp_parts))
+
+    return "\n".join(lines)
 
 
 @click.group()
@@ -31,8 +96,9 @@ def main() -> None:
 def read() -> None:
     """Read and display the current preset from the connected Quad Cortex.
 
-    Prints a one-line skeleton summary to stdout (Plan 02 skeleton output).
-    Full human-readable block summary formatter is added in Plan 06.
+    Prints a full human-readable block summary to stdout (D-05):
+    preset header, per-chain block table (slot order, block hash, param count),
+    scenes footer, and stomps if assigned.
 
     Errors are printed to stderr and the process exits non-zero.
     D-03: DeviceLostError prints clean message and exits non-zero.
@@ -79,9 +145,6 @@ def read() -> None:
         click.echo(f"Codec decode error: {exc}", err=True)
         sys.exit(1)
 
-    # Skeleton one-line output (Plan 02).
-    # Full human-readable block summary formatter is added in Plan 06.
-    total_blocks = sum(len(c.blocks) for c in graph.chains)
-    click.echo(
-        f'Preset: "{graph.name}" | {len(graph.chains)} chains | {total_blocks} blocks'
-    )
+    # D-05: Full human-readable block summary (Plan 06).
+    # Data goes to stdout per CLAUDE.md.
+    click.echo(_format_preset(graph))

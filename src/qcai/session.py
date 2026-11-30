@@ -393,6 +393,37 @@ class SessionManager:
         )
         return reply.preset
 
+    def write_preset(self, graph) -> None:
+        """Write a PresetGraph back to the device.
+
+        Per D-04: calls alive() first — raises DeviceLostError if device is gone.
+        Does NOT read back after writing (Pitfall 4 — read-after-write stale values).
+
+        Args:
+            graph: PresetGraph instance to write.
+
+        Raises:
+            DeviceLostError: If alive() probe returns False (device disconnected).
+        """
+        from qcai.codec import ProtobufCodec
+        from qcai.proto import Preset_pb2
+
+        # D-04: probe liveness before every substantive write (T-06-01 mitigation)
+        if not self.alive():
+            raise DeviceLostError("Device disconnected — reconnect your QC and retry.")
+
+        # Encode PresetGraph → raw protobuf bytes
+        raw_bytes = ProtobufCodec.encode(graph)
+
+        # Wrap in a GridMessage with UPDATE action
+        bp = Preset_pb2.BinaryPreset()
+        bp.ParseFromString(raw_bytes)
+        grid_msg = pa.GridMessage(action=_ACTION_UPDATE, preset=bp)
+
+        # Send — write errors are swallowed in transport.send (Pitfall 4: no read-back)
+        self._send_message(pa.CortexMessageType.Grid, grid_msg)
+        logger.debug("SessionManager: write_preset sent for preset=%r", graph.name)
+
     def close(self) -> None:
         """Close the session cleanly.
 
