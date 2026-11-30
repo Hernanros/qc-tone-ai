@@ -8,16 +8,52 @@ D-03: DeviceLostError is caught here — surfaces clean error message to stderr
       and exits non-zero. No auto-reconnect.
 D-05: _format_preset() is a pure function — no transport, no I/O, no session.
       Takes a PresetGraph, returns a human-readable string.
+D-07: qc build pushes immediately — no interactive gate.
+D-08: qc build prints preset name, slot, signal chain, and all 8 scene names.
 """
 
+import pathlib
 import sys
 
 import click
 
+from qcai.ai_banks import AIBankManager, BANK_G_SLOTS, BANK_H_SLOTS
+from qcai.artists import ArtistProfiles
+from qcai.block_planner import BlockPlanner
+from qcai.catalog import BlockCatalog
 from qcai.codec import ProtobufCodec
+from qcai.errors import GenerationError, ValidationError, NoAvailableSlotError
 from qcai.models import PresetGraph
 from qcai.session import SessionManager
+from qcai.tone_director import ToneDirector
 from qcai.transport import DeviceConflictError, DeviceNotFoundError, DeviceLostError
+
+
+# ---------------------------------------------------------------------------
+# Default paths
+# ---------------------------------------------------------------------------
+
+_DEFAULT_DB_PATH = pathlib.Path.home() / ".qcai" / "knowledge.db"
+_DEFAULT_STATE_FILE = pathlib.Path.home() / ".qcai" / "banks.json"
+
+
+# ---------------------------------------------------------------------------
+# Internal helpers
+# ---------------------------------------------------------------------------
+
+def _load_catalog(db_path: pathlib.Path | None = None) -> BlockCatalog:
+    """Load and open the BlockCatalog from the default database path.
+
+    Args:
+        db_path: Optional explicit path override. Uses _DEFAULT_DB_PATH if None.
+
+    Returns:
+        An opened BlockCatalog instance.
+    """
+    path = db_path if db_path is not None else _DEFAULT_DB_PATH
+    catalog = BlockCatalog(path)
+    catalog.open()
+    return catalog
 
 
 def _format_preset(graph: PresetGraph) -> str:
@@ -90,6 +126,133 @@ def main() -> None:
     Connect to your Quad Cortex over USB and build presets from natural
     language descriptions. Cortex Control must be quit before connecting.
     """
+
+
+@main.command()
+@click.argument("description")
+@click.option("--artist", default=None, help="Artist name to match (partial, case-insensitive).")
+@click.option(
+    "--state-file",
+    "state_file",
+    default=str(_DEFAULT_STATE_FILE),
+    show_default=True,
+    help="Path to AI banks JSON state file.",
+)
+def build(description: str, artist: str | None, state_file: str) -> None:
+    """Generate and push a preset from a natural-language DESCRIPTION.
+
+    Runs the full generation pipeline — immediate push, no interactive gate (D-07):
+      1. Optionally resolves an --artist profile from the local catalog.
+      2. Calls ToneDirector.generate() with up to 3 retries (T-03-08).
+      3. Calls BlockPlanner.assemble() to hash-validate and build the PresetGraph.
+      4. Allocates the next free slot in Banks G or H via AIBankManager.
+      5. Writes the preset to the connected Quad Cortex immediately.
+      6. Marks the slot as used in the state file.
+
+    Prints a D-08 block summary to stdout on success:
+      - Preset name
+      - Slot number and bank (G or H)
+      - Signal chain (block names, left to right by column)
+      - All 8 scene names
+
+    Errors from any step are printed to stderr; exit code is non-zero.
+    Banks state is never modified if any step before mark_used fails (T-03-13).
+
+    Cortex Control must be quit before connecting (USB session exclusivity).
+    """
+    # --- Step 1: Load catalog ---
+    catalog = _load_catalog()
+
+    # --- Step 2: Resolve artist profile (--artist flag) ---
+    artist_profile = None
+    if artist:
+        # ArtistProfiles needs a db path; use the same knowledge.db
+        profiles = ArtistProfiles(_DEFAULT_DB_PATH)
+        profiles.open()
+        try:
+            matches = profiles.search_by_name(artist)
+            if matches:
+                artist_profile = matches[0]
+        finally:
+            profiles.close()
+
+    # --- Steps 3-9: Generation pipeline ---
+    planner = BlockPlanner(catalog)
+    bank_mgr = AIBankManager(state_file)
+    tone_director = ToneDirector()
+
+    # Step 5: Generate ToneSpec (3-retry loop with structured feedback)
+    try:
+        spec = tone_director.generate(description, catalog, planner, artist_profile=artist_profile)
+    except GenerationError as exc:
+        click.echo(str(exc), err=True)
+        sys.exit(1)
+
+    # Step 6: Assemble PresetGraph (hash + param range validation)
+    try:
+        graph = planner.assemble(spec)
+    except ValidationError as exc:
+        click.echo(str(exc), err=True)
+        sys.exit(1)
+
+    # Step 7: Get next available slot — raises NoAvailableSlotError when banks full
+    try:
+        slot = bank_mgr.next_available_slot()
+    except NoAvailableSlotError as exc:
+        # D-10: exact message text goes to stderr; no write_preset call
+        click.echo(str(exc), err=True)
+        sys.exit(1)
+
+    # Step 8: Write preset to device — D-07: no prompt, immediate push
+    session = SessionManager()
+    try:
+        session.connect()
+    except DeviceConflictError as exc:
+        click.echo(str(exc), err=True)
+        sys.exit(1)
+    except DeviceNotFoundError as exc:
+        click.echo(str(exc), err=True)
+        sys.exit(1)
+    except DeviceLostError:
+        click.echo("Device disconnected — reconnect your QC and retry.", err=True)
+        sys.exit(1)
+
+    try:
+        session.write_preset(graph, slot=slot)
+    except (DeviceLostError, ValueError) as exc:
+        click.echo(str(exc), err=True)
+        sys.exit(1)
+    finally:
+        session.close()
+
+    # Step 9: Mark slot used ONLY after write_preset succeeds (T-03-13)
+    bank_mgr.mark_used(slot, graph.name)
+
+    # --- D-08: Print block summary to stdout ---
+    # Line 1: Preset name
+    click.echo(f"Preset: {graph.name}")
+
+    # Line 2: Slot and bank
+    bank_letter = "G" if slot in BANK_G_SLOTS else "H"
+    click.echo(f"Slot: {slot} (Bank {bank_letter})")
+
+    # Line 3: Signal chain — block names from catalog, sorted by column
+    all_blocks = []
+    for chain in graph.chains:
+        all_blocks.extend(chain.blocks)
+    all_blocks_sorted = sorted(all_blocks, key=lambda b: b.column)
+    block_names = []
+    for block in all_blocks_sorted:
+        try:
+            entry = catalog.lookup_by_hash(block.model_hash)
+            block_names.append(entry.name)
+        except Exception:
+            block_names.append(f"0x{block.model_hash:08X}")
+    click.echo(f"Signal chain: {', '.join(block_names)}")
+
+    # Line 4: Scene names from ToneSpec
+    scene_names = [scene.name for scene in spec.scene_config]
+    click.echo(f"Scenes: {', '.join(scene_names)}")
 
 
 @main.command()

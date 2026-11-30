@@ -129,12 +129,12 @@ def _invoke_build(monkeypatch, tmp_path, description, artist=None,
     ):
         mock_sm_instance = MagicMock()
         mock_sm_instance.write_preset = mock_write_preset
-        mock_sm_cls.return_value.__enter__ = MagicMock(return_value=mock_sm_instance)
-        mock_sm_cls.return_value.__exit__ = MagicMock(return_value=False)
+        # SessionManager uses connect()/close() pattern (not context manager)
+        mock_sm_cls.return_value = mock_sm_instance
 
-        # Capture click output by redirecting via click.testing
+        # Capture click output via click.testing
         from click.testing import CliRunner
-        runner = CliRunner(mix_stderr=False)
+        runner = CliRunner()
 
         args = ["build", description]
         if artist:
@@ -142,7 +142,7 @@ def _invoke_build(monkeypatch, tmp_path, description, artist=None,
         args.extend(["--state-file", str(tmp_path / "banks.json")])
 
         result = runner.invoke(cli_module.main, args)
-        return result.exit_code, result.output, result.stderr, mock_write_preset, mock_bank_mgr
+        return result.exit_code, result.stdout, result.stderr, mock_write_preset, mock_bank_mgr
 
 
 # ---------------------------------------------------------------------------
@@ -318,10 +318,10 @@ class TestArtistPreResolution:
             patch("qcai.cli.SessionManager") as mock_sm_cls,
         ):
             mock_sm_instance = MagicMock()
-            mock_sm_cls.return_value.__enter__ = MagicMock(return_value=mock_sm_instance)
-            mock_sm_cls.return_value.__exit__ = MagicMock(return_value=False)
+            # SessionManager uses connect()/close() pattern (not context manager)
+            mock_sm_cls.return_value = mock_sm_instance
 
-            runner = CliRunner(mix_stderr=False)
+            runner = CliRunner()
             result = runner.invoke(
                 cli_module.main,
                 ["build", "warm blues tone", "--artist", "mayer",
