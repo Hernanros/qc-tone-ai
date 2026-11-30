@@ -26,9 +26,9 @@
 
 - [ ] **AIGEN-01**: User can describe a tone in natural language and receive a valid, pushable QC preset ("Fender-style clean with spring reverb and slight breakup")
 - [ ] **AIGEN-02**: Generated presets contain only block IDs validated against the live device block catalog — no hallucinated model names
-- [ ] **AIGEN-03**: AI assigns expression pedal parameters with min/max sweep range for each generated preset (default: volume or wah as appropriate to tone)
-- [ ] **AIGEN-04**: AI scaffolds all 8 scenes per preset with meaningful names and per-scene bypass states (e.g., Verse Clean, Chorus Crunch, Lead, Heavy Lead, Ambient, Rhythm, Boost, Bypass)
-- [ ] **AIGEN-05**: AI assigns blocks to stomp footswitches with logical groupings (e.g., stomp 1 = boost/OD, stomp 2 = delay, stomp 3 = reverb)
+- [x] **AIGEN-03**: AI assigns expression pedal parameters with min/max sweep range for each generated preset (default: volume or wah as appropriate to tone)
+- [x] **AIGEN-04**: AI scaffolds all 8 scenes per preset with meaningful names and per-scene bypass states (e.g., Verse Clean, Chorus Crunch, Lead, Heavy Lead, Ambient, Rhythm, Boost, Bypass)
+- [x] **AIGEN-05**: AI assigns blocks to stomp footswitches with logical groupings (e.g., stomp 1 = boost/OD, stomp 2 = delay, stomp 3 = reverb)
 - [ ] **AIGEN-06**: AI configures global settings appropriate to the tone: input impedance, global noise gate threshold, output level/routing (amp vs. PA)
 
 ### Cortex Cloud
@@ -96,9 +96,9 @@ Which phases cover which requirements. Updated during roadmap creation.
 | KB-06 | Phase 2 | Pending |
 | AIGEN-01 | Phase 3 | Pending |
 | AIGEN-02 | Phase 3 | Pending |
-| AIGEN-03 | Phase 3 | Pending |
-| AIGEN-04 | Phase 3 | Pending |
-| AIGEN-05 | Phase 3 | Pending |
+| AIGEN-03 | Phase 3 | Complete (03-02) |
+| AIGEN-04 | Phase 3 | Complete (03-02) |
+| AIGEN-05 | Phase 3 | Complete (03-02) |
 | AIGEN-06 | Phase 3 | Pending |
 | CLOUD-01 | Phase 4 | Pending |
 | CLOUD-02 | Phase 4 | Pending |

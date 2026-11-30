@@ -26,9 +26,9 @@ See: .planning/PROJECT.md (updated 2026-11-29)
 ## Current Position
 
 Phase: 3 of 5 (AI Generation) — IN PROGRESS
-Plan: 03-01 complete; 03-02 is next (Wave 1 Core Generation)
-Status: Wave 0 scaffold complete — ToneSpec, stubs, error types, test skeletons all committed; anthropic dep installed
-Last activity: 2026-11-30 — Plan 03-01 complete; 9 files created, 2 modified; 22 tests green; all 4 gates pass
+Plan: 03-02 complete; 03-03 is next (Wave 2 Validation & Bank Management)
+Status: Wave 1 complete — ToneDirector.generate() + BlockPlanner.assemble() both implemented and tested; 20 new tests (12 ToneDirector + 8 BlockPlanner)
+Last activity: 2026-11-30 — Plan 03-02 complete; 5 files modified; 153 tests pass; all gates hold
 
 Progress: [████████░░] 84%
 
@@ -109,6 +109,11 @@ Recent decisions affecting current work:
 - 03-01: NoAvailableSlotError default message text fixed per D-10 for verbatim CLI display
 - 03-01: BANK_G_SLOTS=range(48,56) / BANK_H_SLOTS=range(56,64) assumed — verify on hardware in Wave 1
 - 03-01: QCToneAIError added as root exception class (was missing from prior errors.py)
+- 03-02: iter_all() added to BlockCatalog — full block iteration for system prompt injection without params (system prompt path)
+- 03-02: BlockPlanner uses try/except BlockNotFoundError — catalog.lookup_by_hash raises on miss; ValidationError wraps it
+- 03-02: All blocks assembled into single ChainGraph at row 0 — PresetGraph.chains structure (not flat .blocks)
+- 03-02: BlockGraph.model_hash field (not .hash) — matches actual models.py field name
+- 03-02: _slot_to_column() helper maps 'amp'/'cab'/int/str to column index for expression pedal and stomp wiring
 - 02-05: CONFIRMED Archetype wire-index order (from live QC 2026-11-30):
   - cory-wong / D.I. Funk Console: [0]COMP [1]ATTACK [2]TUBE SAT [3]HIGH PASS [4]LOW PASS [5]LOWS [6]LOWS FREQ [7]MIDS [8]MIDS FREQ [9]HIGHS [10]HIGHS FREQ [11]OUTPUT
   - cory-wong / The Clean Machine: [0]BRIGHT [1]VOLUME [2]BASS [3]MIDDLE [4]TREBLE [5]OUTPUT [6]PRESENCE
@@ -132,6 +137,6 @@ None yet.
 
 ## Session Continuity
 
-Last session: 2026-11-30T16:58:00Z
-Stopped at: Completed 03-01-PLAN.md
+Last session: 2026-11-30T17:30:00Z
+Stopped at: Completed 03-02-PLAN.md
 Resume file: None
