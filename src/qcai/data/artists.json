@@ -1,0 +1,207 @@
+[
+  {
+    "artist_id": "john-mayer",
+    "name": "John Mayer",
+    "era": "2000s-2010s",
+    "style_tags": ["blues", "clean", "single-coil", "srv-influenced"],
+    "tone_category": "clean",
+    "preferred_amp_categories": ["amp"],
+    "preferred_archetype": "john-mayer",
+    "signal_chain_template": ["comp", "amp", "cab", "reverb"],
+    "parameter_hints": [
+      {
+        "block_category": "amp",
+        "param_name": "Gain",
+        "target_range": [0.1, 0.3],
+        "rationale": "edge of breakup"
+      }
+    ],
+    "description": "Fender-inspired clean tone with single-coil bite; slight compression, light reverb."
+  },
+  {
+    "artist_id": "tim-henson",
+    "name": "Tim Henson",
+    "era": "2010s-2020s",
+    "style_tags": ["modern", "polyphonic", "clean", "acoustic-blend"],
+    "tone_category": "clean",
+    "preferred_amp_categories": ["amp"],
+    "preferred_archetype": "tim-henson",
+    "signal_chain_template": ["comp", "amp", "cab", "chorus", "reverb"],
+    "parameter_hints": [],
+    "description": "Modern clean with harmonizer; acoustic blend on Roses amp."
+  },
+  {
+    "artist_id": "nile-rodgers",
+    "name": "Nile Rodgers",
+    "era": "1970s-1980s",
+    "style_tags": ["studio-clean", "tight", "funk-rhythm", "no-reverb"],
+    "tone_category": "clean",
+    "preferred_amp_categories": ["amp"],
+    "preferred_archetype": null,
+    "signal_chain_template": ["comp", "amp", "cab"],
+    "parameter_hints": [],
+    "description": "Studio tight clean; no reverb; rhythm-locked. Single coil direct."
+  },
+  {
+    "artist_id": "eric-clapton",
+    "name": "Eric Clapton",
+    "era": "1960s-1970s",
+    "style_tags": ["british-crunch", "mid-forward", "blues"],
+    "tone_category": "crunch",
+    "preferred_amp_categories": ["amp"],
+    "preferred_archetype": null,
+    "signal_chain_template": ["drive", "amp", "cab", "reverb"],
+    "parameter_hints": [
+      {
+        "block_category": "amp",
+        "param_name": "Gain",
+        "target_range": [0.4, 0.6]
+      }
+    ],
+    "description": "British amp crunch; mid-forward EQ; edge of breakup."
+  },
+  {
+    "artist_id": "stevie-ray-vaughan",
+    "name": "Stevie Ray Vaughan",
+    "era": "1980s",
+    "style_tags": ["texas-blues", "crunch", "single-coil", "loud-clean"],
+    "tone_category": "crunch",
+    "preferred_amp_categories": ["amp"],
+    "preferred_archetype": null,
+    "signal_chain_template": ["amp", "cab", "spring-reverb"],
+    "parameter_hints": [],
+    "description": "Fender crunch at high volume; single-coil, wide dynamics."
+  },
+  {
+    "artist_id": "gary-clark-jr",
+    "name": "Gary Clark Jr.",
+    "era": "2010s",
+    "style_tags": ["blues-crunch", "wide-dynamics", "modern"],
+    "tone_category": "crunch",
+    "preferred_amp_categories": ["amp"],
+    "preferred_archetype": null,
+    "signal_chain_template": ["drive", "amp", "cab", "reverb"],
+    "parameter_hints": [],
+    "description": "Blues crunch with wide dynamic range; modern tone."
+  },
+  {
+    "artist_id": "plini",
+    "name": "Plini",
+    "era": "2010s-2020s",
+    "style_tags": ["modern-prog", "high-gain", "lead", "complex-reverb"],
+    "tone_category": "high-gain",
+    "preferred_amp_categories": ["amp"],
+    "preferred_archetype": "plini",
+    "signal_chain_template": ["comp", "drive", "amp", "cab", "chorus", "delay", "reverb"],
+    "parameter_hints": [],
+    "description": "High-gain progressive lead; lush reverb tail; Plini X amp."
+  },
+  {
+    "artist_id": "guthrie-govan",
+    "name": "Guthrie Govan",
+    "era": "2000s-2020s",
+    "style_tags": ["fusion", "high-gain", "clean-separation"],
+    "tone_category": "high-gain",
+    "preferred_amp_categories": ["amp"],
+    "preferred_archetype": null,
+    "signal_chain_template": ["comp", "amp", "cab", "delay", "reverb"],
+    "parameter_hints": [],
+    "description": "Fusion high-gain; clean note separation; complex multi-amp chain."
+  },
+  {
+    "artist_id": "tosin-abasi",
+    "name": "Tosin Abasi",
+    "era": "2010s-2020s",
+    "style_tags": ["extended-range", "modern-metal", "tight-low-end"],
+    "tone_category": "high-gain",
+    "preferred_amp_categories": ["amp"],
+    "preferred_archetype": null,
+    "signal_chain_template": ["amp", "cab"],
+    "parameter_hints": [],
+    "description": "Extended range modern metal; tight low end; minimal effects."
+  },
+  {
+    "artist_id": "plini-ambient",
+    "name": "Plini (Ambient)",
+    "era": "2010s-2020s",
+    "style_tags": ["ambient", "shimmer", "long-decay", "clean"],
+    "tone_category": "ambient",
+    "preferred_amp_categories": ["amp"],
+    "preferred_archetype": "plini",
+    "signal_chain_template": ["comp", "amp", "cab", "chorus", "delay", "reverb"],
+    "parameter_hints": [
+      {
+        "block_category": "reverb",
+        "param_name": "Decay",
+        "target_range": [0.7, 1.0]
+      }
+    ],
+    "description": "Ambient clean side; shimmer reverb, long decay, lush pad."
+  },
+  {
+    "artist_id": "david-gilmour",
+    "name": "David Gilmour",
+    "era": "1970s-1980s",
+    "style_tags": ["ambient", "lush-reverb", "clean-to-crunch", "pink-floyd"],
+    "tone_category": "ambient",
+    "preferred_amp_categories": ["amp"],
+    "preferred_archetype": null,
+    "signal_chain_template": ["comp", "drive", "amp", "cab", "delay", "reverb"],
+    "parameter_hints": [],
+    "description": "Pink Floyd lush ambient; clean to light crunch; long delay tails."
+  },
+  {
+    "artist_id": "animals-as-leaders",
+    "name": "Animals as Leaders",
+    "era": "2010s-2020s",
+    "style_tags": ["ambient", "heavy", "complex-routing", "djent"],
+    "tone_category": "ambient",
+    "preferred_amp_categories": ["amp"],
+    "preferred_archetype": null,
+    "signal_chain_template": ["comp", "amp", "cab", "delay", "reverb"],
+    "parameter_hints": [],
+    "description": "Ambient + heavy; complex routing; clean and aggressive simultaneously."
+  },
+  {
+    "artist_id": "cory-wong",
+    "name": "Cory Wong",
+    "era": "2010s-2020s",
+    "style_tags": ["funk", "tight-compression", "clean", "wah", "single-coil"],
+    "tone_category": "funk-rb",
+    "preferred_amp_categories": ["amp"],
+    "preferred_archetype": "cory-wong",
+    "signal_chain_template": ["wah", "comp", "amp", "cab"],
+    "parameter_hints": [
+      {
+        "block_category": "comp",
+        "param_name": "Attack",
+        "target_range": [0.1, 0.3]
+      }
+    ],
+    "description": "Tight funk with wah; Cory Wong X amp; clean with tight compression."
+  },
+  {
+    "artist_id": "nile-rodgers-funk",
+    "name": "Nile Rodgers (Funk)",
+    "era": "1970s-1980s",
+    "style_tags": ["super-tight", "rhythm-locked", "no-reverb", "funk"],
+    "tone_category": "funk-rb",
+    "preferred_amp_categories": ["amp"],
+    "preferred_archetype": null,
+    "signal_chain_template": ["comp", "amp", "cab"],
+    "parameter_hints": [],
+    "description": "Super tight funk rhythm; zero reverb; every note perfectly placed."
+  },
+  {
+    "artist_id": "john-frusciante",
+    "name": "John Frusciante",
+    "era": "1990s-2000s",
+    "style_tags": ["funk-rock", "clean-to-crunch", "wah", "rhcp"],
+    "tone_category": "funk-rb",
+    "preferred_amp_categories": ["amp"],
+    "preferred_archetype": null,
+    "signal_chain_template": ["wah", "drive", "amp", "cab", "chorus", "reverb"],
+    "parameter_hints": [],
+    "description": "RHCP funk-rock; clean rhythm to light crunch; wah-forward."
+  }
+]
