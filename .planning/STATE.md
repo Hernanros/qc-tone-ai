@@ -3,15 +3,15 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
 status: in_progress
-stopped_at: 01-01-PLAN.md complete (2026-11-30)
-last_updated: "2026-11-30T11:42:00.000Z"
-last_activity: 2026-11-30 — Plan 01-01 complete; project scaffolded, proto bindings generated
+stopped_at: 01-02-PLAN.md checkpoint:human-verify (2026-11-30)
+last_updated: "2026-11-30T09:34:00.000Z"
+last_activity: 2026-11-30 — Plan 01-02 complete; walking skeleton built, awaiting hardware verification
 progress:
   total_phases: 5
   completed_phases: 0
   total_plans: 1
-  completed_plans: 1
-  percent: 2
+  completed_plans: 2
+  percent: 4
 ---
 
 # Project State
@@ -26,29 +26,29 @@ See: .planning/PROJECT.md (updated 2026-11-29)
 ## Current Position
 
 Phase: 1 of 5 (Protocol Foundation)
-Plan: 1 of 6 in current phase (01-01 complete)
-Status: In progress — executing Phase 1 plans
-Last activity: 2026-11-30 — Plan 01-01 complete; project scaffolded, proto bindings generated
+Plan: 2 of 6 in current phase (01-02 at checkpoint:human-verify)
+Status: In progress — awaiting hardware verification of walking skeleton
+Last activity: 2026-11-30 — Plan 01-02 complete; walking skeleton built (HIDTransport + 4-step handshake + ProtobufCodec + qc read)
 
-Progress: [█░░░░░░░░░] 2%
+Progress: [█░░░░░░░░░] 4%
 
 ## Performance Metrics
 
 **Velocity:**
 
-- Total plans completed: 1
-- Average duration: 25 min
-- Total execution time: 25 min
+- Total plans completed: 2
+- Average duration: 16 min
+- Total execution time: 32 min
 
 **By Phase:**
 
 | Phase | Plans | Total | Avg/Plan |
 |-------|-------|-------|----------|
-| 1. Protocol Foundation | 1 | 25 min | 25 min |
+| 1. Protocol Foundation | 2 | 32 min | 16 min |
 
 **Recent Trend:**
 
-- Last 5 plans: 01-01 (25 min)
+- Last 5 plans: 01-01 (25 min), 01-02 (7 min)
 - Trend: —
 
 *Updated after each plan completion*
@@ -66,6 +66,9 @@ Recent decisions affecting current work:
 - 01-01: ctypes IOKit mandated — hid package excluded from pyproject.toml entirely (zero brew deps)
 - 01-01: sys.path injection in proto/__init__.py — grpcio-tools generates bare imports; this is the standard fix
 - 01-01: protobuf>=5.0,<8 ceiling confirmed with grpcio-tools 1.85.4 + protobuf 7.36.2
+- 01-02: IOHIDManagerRegisterDeviceMatchingCallback replaces CopyMatchingDevices — macOS 15 Sequoia does not expose CopyMatchingDevices in the IOKit stub; callback-based enumeration is the correct modern approach
+- 01-02: MessageAction.READ=3 (not 0) — plan interfaces section had incorrect enum value; symbolic constants used throughout
+- 01-02: ProtobufCodec.encode raises NotImplementedError — gate preventing premature round-trip test use; full encode in Plan 05
 
 ### Pending Todos
 
@@ -84,6 +87,6 @@ None yet.
 
 ## Session Continuity
 
-Last session: 2026-11-30T11:42:00.000Z
-Stopped at: Plan 01-01 complete — ready for 01-02 (HIDTransport + walking skeleton)
-Resume file: .planning/phases/01-protocol-foundation/01-02-PLAN.md
+Last session: 2026-11-30T09:34:00.000Z
+Stopped at: Plan 01-02 checkpoint:human-verify — walking skeleton built, awaiting hardware test
+Resume file: .planning/phases/01-protocol-foundation/01-03-PLAN.md (after hardware verification)
