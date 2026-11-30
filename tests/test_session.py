@@ -474,3 +474,89 @@ class TestModelRepoPayload:
         # With no ModelRepo payload queued, it stays None
         assert session.model_repo_payload is None
         session.close()
+
+
+# ---------------------------------------------------------------------------
+# write_preset slot argument — Wave 2 (plan 03-03)
+# ---------------------------------------------------------------------------
+
+class TestWritePresetSlotArg:
+    """write_preset(graph, slot=N) bounds-checks the slot argument (T-03-11)."""
+
+    def _make_session(self):
+        """Return a SessionManager backed by FakeSyncTransport."""
+        transport = FakeSyncTransport()
+        return SessionManager(transport=transport), transport
+
+    def test_write_preset_default_slot_backward_compat(self):
+        """write_preset(graph) with no slot arg still works — backward compat (Test 1).
+
+        Verifies that the new slot param defaults to 0 and the existing
+        signature remains compatible. Uses alive=False path so no real
+        codec/transport call is needed.
+        """
+        from unittest.mock import MagicMock, patch
+        from qcai.models import PresetGraph
+
+        graph = PresetGraph(name="test")
+        session, transport = self._make_session()
+
+        # Patch alive() to return False → raises DeviceLostError
+        # This is the expected path for offline tests: no real USB device.
+        # The test just verifies the signature accepts the call without TypeError.
+        with patch.object(session, "alive", return_value=False):
+            from qcai.transport import DeviceLostError
+            with pytest.raises(DeviceLostError):
+                session.write_preset(graph)  # no slot arg — backward compat
+
+    def test_write_preset_explicit_slot_accepted(self):
+        """write_preset(graph, slot=48) passes slot through without TypeError (Test 2).
+
+        When alive() returns False (offline), DeviceLostError is raised before
+        the slot is used — but the signature must accept slot=48 without error.
+        """
+        from unittest.mock import patch
+        from qcai.models import PresetGraph
+        from qcai.transport import DeviceLostError
+
+        graph = PresetGraph(name="test")
+        session, transport = self._make_session()
+
+        with patch.object(session, "alive", return_value=False):
+            with pytest.raises(DeviceLostError):
+                session.write_preset(graph, slot=48)  # slot argument accepted
+
+    def test_write_preset_negative_slot_raises_value_error(self):
+        """write_preset(graph, slot=-1) raises ValueError (bounds check, Test 3)."""
+        from qcai.models import PresetGraph
+
+        graph = PresetGraph(name="test")
+        session, transport = self._make_session()
+
+        with pytest.raises(ValueError) as exc_info:
+            session.write_preset(graph, slot=-1)
+        assert "-1" in str(exc_info.value) or "slot" in str(exc_info.value).lower()
+
+    def test_write_preset_slot_above_max_raises_value_error(self):
+        """write_preset(graph, slot=256) raises ValueError (bounds check, Test 4)."""
+        from qcai.models import PresetGraph
+
+        graph = PresetGraph(name="test")
+        session, transport = self._make_session()
+
+        with pytest.raises(ValueError) as exc_info:
+            session.write_preset(graph, slot=256)
+        assert "256" in str(exc_info.value) or "slot" in str(exc_info.value).lower()
+
+    def test_write_preset_signature_has_default_zero(self):
+        """write_preset signature has slot: int = 0 (Test 5 — inspect signature)."""
+        import inspect
+        from qcai.session import SessionManager
+
+        sig = inspect.signature(SessionManager.write_preset)
+        params = sig.parameters
+        assert "slot" in params, "write_preset must have a 'slot' parameter"
+        slot_param = params["slot"]
+        assert slot_param.default == 0, (
+            f"write_preset slot default must be 0, got {slot_param.default!r}"
+        )
