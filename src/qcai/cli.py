@@ -12,10 +12,21 @@ D-07: qc build pushes immediately — no interactive gate.
 D-08: qc build prints preset name, slot, signal chain, and all 8 scene names.
 """
 
+import os
 import pathlib
 import sys
 
 import click
+
+# Load .env from project root if present (dev convenience — never required in prod)
+_ENV_FILE = pathlib.Path(__file__).parent.parent.parent / ".env"
+if _ENV_FILE.exists():
+    for _line in _ENV_FILE.read_text().splitlines():
+        _line = _line.strip()
+        if _line and not _line.startswith("#") and "=" in _line:
+            _k, _, _v = _line.partition("=")
+            if _k.strip() and _v.strip():
+                os.environ.setdefault(_k.strip(), _v.strip())
 
 from qcai.ai_banks import AIBankManager, BANK_G_SLOTS, BANK_H_SLOTS
 from qcai.artists import ArtistProfiles

@@ -253,7 +253,7 @@ class ToneDirector:
                 # Treat as a validation failure so the retry loop can self-correct.
                 all_attempt_errors.append([f"Parse error: {exc}"])
                 continue
-            violations = planner.validate_structure(spec)
+            violations = planner.validate_structure(spec, catalog=catalog)
             if not violations:
                 return spec  # success — first valid ToneSpec wins
             all_attempt_errors.append(violations)

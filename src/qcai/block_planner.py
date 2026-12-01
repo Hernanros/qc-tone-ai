@@ -175,7 +175,7 @@ class BlockPlanner:
 
         return graph
 
-    def validate_structure(self, spec: ToneSpec) -> list[str]:
+    def validate_structure(self, spec: ToneSpec, catalog=None) -> list[str]:
         """Validate a ToneSpec structure per D-13 and return a list of violations.
 
         Rules enforced (D-13):
@@ -219,6 +219,23 @@ class BlockPlanner:
             violations.append(
                 f"scene_config must have exactly 8 scenes, got {len(spec.scene_config)}"
             )
+
+        # Rule 5: hash validation against catalog (when catalog provided)
+        if catalog is not None:
+            for hash_val, label in [(spec.amp_hash, "amp_hash"), (spec.cab_hash, "cab_hash")]:
+                try:
+                    catalog.lookup_by_hash(hash_val)
+                except Exception:
+                    violations.append(
+                        f"{label} 0x{hash_val:08X} not found in catalog — use a hash from the catalog"
+                    )
+            for effect in spec.effects:
+                try:
+                    catalog.lookup_by_hash(effect.block_hash)
+                except Exception:
+                    violations.append(
+                        f"effect hash 0x{effect.block_hash:08X} (category={effect.category}) not in catalog"
+                    )
 
         return violations
 
