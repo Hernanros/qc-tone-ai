@@ -87,7 +87,10 @@ class ToneDirector:
             "You are a tone designer for the Quad Cortex. "
             "Call the generate_tone_spec tool with a complete ToneSpec. "
             "Use ONLY block hashes from the catalog below. "
-            "Scene config MUST contain exactly 8 scenes."
+            "Scene config MUST contain exactly 8 scenes. "
+            "The 'effects' field MUST be a JSON array of objects — each object must have "
+            "'block_hash' (integer), 'category' (string), and 'column' (integer). "
+            "Do NOT put strings or catalog lines into the effects array."
         )
         lines = [instructions, "", "## Block Catalog"]
         for block in catalog.iter_all():
@@ -226,7 +229,13 @@ class ToneDirector:
 
         for _attempt in range(MAX_RETRIES):
             prior = all_attempt_errors[-1] if all_attempt_errors else None
-            spec = self._single_attempt(prompt, catalog, artist_profile, prior)
+            try:
+                spec = self._single_attempt(prompt, catalog, artist_profile, prior)
+            except (TypeError, KeyError, ValueError) as exc:
+                # LLM returned malformed structure (e.g. effects as strings not objects).
+                # Treat as a validation failure so the retry loop can self-correct.
+                all_attempt_errors.append([f"Parse error: {exc}"])
+                continue
             violations = planner.validate_structure(spec)
             if not violations:
                 return spec  # success — first valid ToneSpec wins

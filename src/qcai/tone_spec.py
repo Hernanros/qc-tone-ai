@@ -93,18 +93,25 @@ class ToneSpec:
         Nested dicts are converted to the appropriate dataclass types.
         Does NOT call json.loads — expects a pre-decoded dict.
         """
-        effects = [
-            EffectSpec(
-                block_hash=e["block_hash"],
-                category=e["category"],
-                column=e["column"],
-                params=[
-                    ParamValue(param_index=p["param_index"], value=p["value"])
-                    for p in e.get("params", [])
-                ],
+        raw_effects = d.get("effects", [])
+        effects = []
+        for i, e in enumerate(raw_effects):
+            if not isinstance(e, dict):
+                raise ValueError(
+                    f"effects[{i}] must be a JSON object with block_hash/category/column, "
+                    f"got {type(e).__name__!r}: {e!r}"
+                )
+            effects.append(
+                EffectSpec(
+                    block_hash=e["block_hash"],
+                    category=e["category"],
+                    column=e["column"],
+                    params=[
+                        ParamValue(param_index=p["param_index"], value=p["value"])
+                        for p in e.get("params", [])
+                    ],
+                )
             )
-            for e in d.get("effects", [])
-        ]
 
         scene_config = [
             SceneSpec(
