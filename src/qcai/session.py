@@ -55,10 +55,15 @@ _MSG_RECALL_PRESET = pa.CortexMessageType.RecallPreset  # 15
 _MSG_MODEL_REPO = pa.CortexMessageType.ModelRepo      # 51
 _MSG_KEEPALIVE = pa.CortexMessageType.KeepAlive       # 32
 _MSG_SETLIST_POSITION = pa.CortexMessageType.SetlistPosition  # 2
+_MSG_FILE = pa.CortexMessageType.File  # 4
 
 # MessageAction values (NOTE: READ=3, UPDATE=1, CREATE=0 from actual generated enum)
 _ACTION_READ = pa.MessageAction.READ      # 3
 _ACTION_UPDATE = pa.MessageAction.UPDATE  # 1
+_ACTION_CREATE = pa.MessageAction.CREATE  # 0
+
+# Confirmed from pyquadcortex protocol captures: the user preset folder path on-device.
+MY_PRESETS_PATH = "/media/p4/Presets/My Presets"
 
 # KEEPALIVE interval per RESEARCH.md Pattern 3 and CLAUDE.md
 _KEEPALIVE_INTERVAL = 0.200  # 200ms
@@ -75,6 +80,7 @@ _MSG_CLASS_MAP = {
     pa.CortexMessageType.ResetCommsBuffers: pa.ResetCommsBuffersMessage,
     pa.CortexMessageType.Grid: pa.GridMessage,
     pa.CortexMessageType.SetlistPosition: pa.SetlistPositionMessage,
+    pa.CortexMessageType.File: pa.FileMessage,
 }
 
 
@@ -501,36 +507,69 @@ class SessionManager:
         )
         return reply.preset
 
-    def navigate_to_slot(self, slot: int) -> None:
-        """Navigate the device to a specific user-preset slot before writing.
+    def navigate_to_slot(self, slot: int, setlist_path: str = MY_PRESETS_PATH) -> None:
+        """Load a preset slot into the grid (recall).
 
-        Sends SetlistPositionMessage(UPDATE, position=slot, is_factory=False) so
-        the subsequent GridMessage(UPDATE) writes to that slot rather than the
-        currently active one. Sleeps 500ms to let the device load the target slot.
+        Sends SetlistPositionMessage(UPDATE, folder_key=setlist_path, position=slot,
+        is_factory=False). The device loads that slot's content into the live grid.
+        Sleeps 500ms to let the device settle.
+
+        Confirmed from pyquadcortex protocol captures: folder_key is the on-device
+        filesystem path; position is bank*8 + letter (0=A … 7=H), zero-based.
+        Example: Bank 28C = (28-1)*8 + 2 = 218.
 
         Args:
-            slot: Slot index 0-255 within the user "My Presets" folder.
+            slot: 0-255 linear slot index within the setlist.
+            setlist_path: Device filesystem path of the setlist (default: My Presets).
 
         Raises:
             ValueError: If slot is out of 0-255 range.
         """
         if not (0 <= slot <= 255):
             raise ValueError(f"slot must be in 0-255, got {slot}")
-        nav_msg = pa.SetlistPositionMessage(
-            action=_ACTION_UPDATE,
-            position=slot,
-            is_factory=False,
-        )
+        nav_msg = pa.SetlistPositionMessage(action=_ACTION_UPDATE)
+        nav_msg.folder_key = setlist_path
+        nav_msg.position = slot
+        nav_msg.is_factory = False
         self._send_message(_MSG_SETLIST_POSITION, nav_msg)
-        logger.debug("SessionManager: navigate_to_slot sent position=%d", slot)
+        logger.debug("SessionManager: navigate_to_slot sent folder=%r position=%d", setlist_path, slot)
         time.sleep(0.5)
 
-    def write_preset(self, graph, slot: int = 0) -> None:
-        """Write a PresetGraph to a specific user-preset slot on the device.
+    def save_to_slot(self, preset_name: str, slot: int, setlist_path: str = MY_PRESETS_PATH) -> None:
+        """Persist the current grid content to a named slot ("Save As").
 
-        Navigates to the target slot via SetlistPositionMessage before writing,
-        ensuring the preset lands in the correct "My Presets" bank position and
-        never touches factory presets.
+        Sends FileMessage(CREATE, type=0) with the target folder and slot index.
+        The device saves whatever is currently on the grid — no preset payload is
+        sent. Confirmed from pyquadcortex protocol captures.
+
+        Args:
+            preset_name: Name to store (device may de-duplicate with _N suffix).
+            slot: 0-255 linear slot index in the setlist.
+            setlist_path: Device filesystem path of the setlist.
+        """
+        msg = pa.FileMessage(type=0)
+        msg.folder.key = setlist_path
+        msg.folder.is_factory = False
+        entry = msg.folder.files.add()
+        entry.index = slot
+        entry.name = preset_name
+        entry.instrument = 2  # Guitar — matches observed Cortex Control saves
+        try:
+            self._send_message(_MSG_FILE, msg)
+        except Exception:
+            pass  # File ops are async; device may not reply (pyquadcortex pattern)
+        time.sleep(0.5)
+        logger.debug("SessionManager: save_to_slot sent name=%r slot=%d", preset_name, slot)
+
+    def write_preset(self, graph, slot: int = 0) -> None:
+        """Write a PresetGraph to a specific user-preset slot ("My Presets").
+
+        Three-step protocol confirmed from pyquadcortex source and hardware captures:
+          1. navigate_to_slot  — SetlistPositionMessage loads target slot into grid
+          2. GridMessage UPDATE — sends the new BinaryPreset onto the grid
+          3. save_to_slot      — FileMessage CREATE persists grid to the target slot
+
+        Only writes to My Presets (is_factory=False). Never touches factory presets.
 
         Per D-04: calls alive() first — raises DeviceLostError if device is gone.
         Does NOT read back after writing (Pitfall 4 — read-after-write stale values).
@@ -539,43 +578,37 @@ class SessionManager:
 
         Args:
             graph: PresetGraph instance to write.
-            slot: Slot index 0-255 within the user "My Presets" folder.
+            slot: 0-255 linear index in My Presets (Bank N, preset A-H).
                   Position 0 = Bank 1A, 255 = Bank 32H.
 
         Raises:
             ValueError: If slot is not in the range 0-255 (T-03-11).
             DeviceLostError: If alive() probe returns False (device disconnected).
         """
-        # T-03-11: bounds-check the slot before reaching transport
         if not (0 <= slot <= 255):
             raise ValueError(f"slot must be in 0-255, got {slot}")
 
         from qcai.codec import ProtobufCodec
         from qcai.proto import Preset_pb2
 
-        # D-04: probe liveness before every substantive write (T-06-01 mitigation).
-        # Use 2.0s timeout: queue backlog from prior reads may delay the Version reply.
+        # D-04: probe liveness before every write
         if not self.alive(timeout=2.0):
             raise DeviceLostError("Device disconnected — reconnect your QC and retry.")
 
-        # Navigate to the target slot so the grid write lands there (not the active slot)
+        # Step 1: navigate so the target slot is active
         self.navigate_to_slot(slot)
 
-        # Encode PresetGraph → raw protobuf bytes
+        # Step 2: send our preset to the grid
         raw_bytes = ProtobufCodec.encode(graph)
-
-        # Wrap in a GridMessage with UPDATE action
         bp = Preset_pb2.BinaryPreset()
         bp.ParseFromString(raw_bytes)
         grid_msg = pa.GridMessage(action=_ACTION_UPDATE, preset=bp)
-
-        # Send — write errors are swallowed in transport.send (Pitfall 4: no read-back)
         self._send_message(pa.CortexMessageType.Grid, grid_msg)
-        logger.debug(
-            "SessionManager: write_preset sent for preset=%r slot=%d",
-            graph.name,
-            slot,
-        )
+        time.sleep(0.3)
+        logger.debug("SessionManager: grid write sent for preset=%r slot=%d", graph.name, slot)
+
+        # Step 3: persist the grid to the target slot
+        self.save_to_slot(graph.name, slot)
 
     def close(self) -> None:
         """Close the session cleanly.
