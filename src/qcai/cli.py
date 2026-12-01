@@ -210,15 +210,7 @@ def build(description: str, artist: str | None, state_file: str) -> None:
         click.echo(str(exc), err=True)
         sys.exit(1)
 
-    # Step 7: Get next available slot — raises NoAvailableSlotError when banks full
-    try:
-        slot = bank_mgr.next_available_slot()
-    except NoAvailableSlotError as exc:
-        # D-10: exact message text goes to stderr; no write_preset call
-        click.echo(str(exc), err=True)
-        sys.exit(1)
-
-    # Step 8: Write preset to device — D-07: no prompt, immediate push
+    # Step 7: Connect to device first so we can verify empty slots before writing
     session = SessionManager()
     try:
         session.connect()
@@ -232,6 +224,37 @@ def build(description: str, artist: str | None, state_file: str) -> None:
         click.echo("Device disconnected — reconnect your QC and retry.", err=True)
         sys.exit(1)
 
+    # Step 8: Find an empty slot — skip any that already have a preset on device
+    codec = ProtobufCodec()
+    slot = None
+    try:
+        candidates = list(bank_mgr.all_candidate_slots())
+        for candidate in candidates:
+            if bank_mgr.is_used(candidate):
+                continue  # already allocated by us
+            try:
+                session.recall_preset(candidate)
+                import time; time.sleep(0.3)
+                data = session.read_preset()
+                existing = codec.decode(data)
+                if existing.name and existing.name.strip():
+                    continue  # slot occupied — skip it
+            except Exception:
+                pass  # unreadable = treat as empty
+            slot = candidate
+            break
+    except Exception:
+        pass  # fall back to bank_mgr allocation if device reads fail
+
+    if slot is None:
+        try:
+            slot = bank_mgr.next_available_slot()
+        except NoAvailableSlotError as exc:
+            click.echo(str(exc), err=True)
+            session.close()
+            sys.exit(1)
+
+    # Step 9: Write preset to device
     try:
         session.write_preset(graph, slot=slot)
     except (DeviceLostError, ValueError) as exc:

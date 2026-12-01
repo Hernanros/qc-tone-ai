@@ -154,3 +154,11 @@ class AIBankManager:
             "assigned_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
         }
         self._save_state()
+
+    def all_candidate_slots(self):
+        """Yield all AI bank slots in allocation order (Bank G first, then H)."""
+        yield from _ALL_AI_SLOTS
+
+    def is_used(self, slot: int) -> bool:
+        """Return True if this slot is already tracked as used by us."""
+        return str(slot) in self._state["used_slots"]
