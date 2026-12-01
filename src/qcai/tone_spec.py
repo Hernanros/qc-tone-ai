@@ -93,6 +93,12 @@ class ToneSpec:
         Nested dicts are converted to the appropriate dataclass types.
         Does NOT call json.loads — expects a pre-decoded dict.
         """
+        def _int_hash(v) -> int:
+            # LLM sometimes returns "0x0000043B" despite schema saying integer.
+            if isinstance(v, int):
+                return v
+            s = str(v).strip()
+            return int(s, 16) if s.startswith(("0x", "0X")) else int(s)
         raw_effects = d.get("effects", [])
         effects = []
         for i, e in enumerate(raw_effects):
@@ -103,9 +109,9 @@ class ToneSpec:
                 )
             effects.append(
                 EffectSpec(
-                    block_hash=e["block_hash"],
+                    block_hash=_int_hash(e["block_hash"]),
                     category=e["category"],
-                    column=e["column"],
+                    column=int(e["column"]),
                     params=[
                         ParamValue(param_index=p["param_index"], value=p["value"])
                         for p in e.get("params", [])
@@ -146,8 +152,8 @@ class ToneSpec:
         )
 
         return cls(
-            amp_hash=d["amp_hash"],
-            cab_hash=d["cab_hash"],
+            amp_hash=_int_hash(d["amp_hash"]),
+            cab_hash=_int_hash(d["cab_hash"]),
             effects=effects,
             scene_config=scene_config,
             stomp_groups=stomp_groups,
