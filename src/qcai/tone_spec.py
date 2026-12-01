@@ -99,7 +99,14 @@ class ToneSpec:
                 return v
             s = str(v).strip()
             return int(s, 16) if s.startswith(("0x", "0X")) else int(s)
+        import json as _json
         raw_effects = d.get("effects", [])
+        # LLM sometimes encodes the array as a JSON string — decode it.
+        if isinstance(raw_effects, str):
+            try:
+                raw_effects = _json.loads(raw_effects)
+            except Exception:
+                raw_effects = []
         effects = []
         for i, e in enumerate(raw_effects):
             if not isinstance(e, dict):
