@@ -85,21 +85,38 @@ class ToneDirector:
         """
         instructions = (
             "You are a tone designer for the Quad Cortex. "
-            "Call the generate_tone_spec tool with a complete ToneSpec. "
-            "Use ONLY block hashes from the catalog below. "
-            "Scene config MUST contain exactly 8 scenes. "
-            "The 'effects' field MUST be a JSON array of objects — each object must have "
-            "'block_hash' (integer), 'category' (string), and 'column' (integer). "
-            "Do NOT put strings or catalog lines into the effects array."
+            "Call the generate_tone_spec tool with a complete ToneSpec.\n"
+            "RULES:\n"
+            "- amp_hash: pick a hash from the AMP section below (category=amp).\n"
+            "- cab_hash: pick a hash from the CAB section below (category=cab).\n"
+            "- effects: JSON array of objects, each with block_hash (integer from catalog), "
+            "category (string), column (integer). Do NOT put strings here.\n"
+            "- scene_config: exactly 8 SceneSpec objects.\n"
+            "- Use ONLY hashes that appear in the catalog below."
         )
-        lines = [instructions, "", "## Block Catalog"]
+        # Group catalog by category so amps/cabs are easy to find
+        from collections import defaultdict
+        by_category: dict = defaultdict(list)
         for block in catalog.iter_all():
-            if block.simulates is None:
-                lines.append(f"0x{block.block_hash:08X}: {block.name} | {block.category}")
-            else:
-                lines.append(
-                    f"0x{block.block_hash:08X}: {block.name} | {block.category} | simulates: {block.simulates}"
-                )
+            by_category[block.category].append(block)
+
+        # Put amp and cab first so LLM sees them prominently
+        priority = ["amp", "cab"]
+        ordered_cats = priority + [c for c in by_category if c not in priority]
+
+        lines = [instructions, ""]
+        for cat in ordered_cats:
+            if cat not in by_category:
+                continue
+            lines.append(f"### {cat.upper()}")
+            for block in by_category[cat]:
+                if block.simulates:
+                    lines.append(
+                        f"0x{block.block_hash:08X}: {block.name} | simulates: {block.simulates}"
+                    )
+                else:
+                    lines.append(f"0x{block.block_hash:08X}: {block.name}")
+            lines.append("")
         return "\n".join(lines)
 
     def _build_user_message(self, prompt: str, artist_profile) -> str:

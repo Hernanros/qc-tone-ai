@@ -186,6 +186,10 @@ def build(description: str, artist: str | None, state_file: str) -> None:
         spec = tone_director.generate(description, catalog, planner, artist_profile=artist_profile)
     except GenerationError as exc:
         click.echo(str(exc), err=True)
+        if exc.last_attempt_errors:
+            click.echo("Per-attempt errors:", err=True)
+            for i, err in enumerate(exc.last_attempt_errors, 1):
+                click.echo(f"  [{i}] {err}", err=True)
         sys.exit(1)
 
     # Step 6: Assemble PresetGraph (hash + param range validation)

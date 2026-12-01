@@ -214,6 +214,12 @@ class BlockPlanner:
                     f"(D-13 forbids duplicates)"
                 )
 
+        # Rule 4: scene_config must have exactly 8 entries (AIGEN-04)
+        if len(spec.scene_config) != 8:
+            violations.append(
+                f"scene_config must have exactly 8 scenes, got {len(spec.scene_config)}"
+            )
+
         return violations
 
 
