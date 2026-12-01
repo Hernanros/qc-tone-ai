@@ -1,10 +1,12 @@
-"""AIBankManager: Tracks AI-generated preset slot usage in Banks G and H.
+"""AIBankManager: Tracks AI-generated preset slot usage.
 
-The Quad Cortex has 8 banks (A-H). Banks G and H are reserved for AI-generated
-presets. This manager tracks which slots are used and finds the next available.
+Allocates slots within configurable bank ranges in the user's "My Presets" folder.
+Default range: Banks 31-32 (slots 240-255) — high-numbered banks unlikely to have
+existing presets. Override via AIBankManager(state_file, slot_range=range(X, Y)).
 
-Bank G/H slot ranges assumed (48-55, 56-63). Verify on hardware during Wave 3
-(plan 03-04).
+Slot ↔ bank mapping (32 banks × 8 presets per bank, 0-indexed positions):
+  slot = (bank_number - 1) * 8 + preset_offset   where A=0, B=1 … H=7
+  Bank 31A = slot 240, Bank 31H = slot 247, Bank 32A = slot 248, Bank 32H = slot 255
 
 Security (T-03-12): Malformed JSON state file falls back to empty state — does
 NOT crash. Atomic write via os.replace prevents partial-file corruption.
@@ -17,13 +19,13 @@ import sys
 
 from qcai.errors import NoAvailableSlotError
 
-# Bank G: slots 48-55 (8 slots)
-# Bank H: slots 56-63 (8 slots)
-# Note: Bank G/H slot ranges assumed — verify on hardware during Wave 3 (plan 03-04).
-BANK_G_SLOTS = range(48, 56)
-BANK_H_SLOTS = range(56, 64)
+# Default AI preset range: Banks 31-32 (slots 240-255 in "My Presets")
+# High-numbered banks are most likely to be empty on a user's device.
+# Override by passing slot_range to AIBankManager.__init__.
+BANK_G_SLOTS = range(240, 248)   # Bank 31 A-H  (kept for legacy compat name)
+BANK_H_SLOTS = range(248, 256)   # Bank 32 A-H
 
-# Combined ordered slot list: G first, then H
+# Combined ordered slot list: Bank 31 first, then 32
 _ALL_AI_SLOTS = list(BANK_G_SLOTS) + list(BANK_H_SLOTS)
 _ALL_AI_SLOTS_SET = set(_ALL_AI_SLOTS)
 
@@ -52,14 +54,23 @@ class AIBankManager:
         - Atomic write: temporary file + os.replace avoids partial-write corruption.
     """
 
-    def __init__(self, state_file_path):
+    def __init__(self, state_file_path, slot_range=None):
         """Initialize AIBankManager.
 
         Args:
             state_file_path: Path-like or str pointing to the JSON state file.
                              Created on first write if it does not exist.
+            slot_range: Optional range/list of slot indices to allocate within.
+                        Defaults to slots 240-255 (Banks 31-32 in "My Presets").
+                        Example: range(240, 256) or [248, 249, 250, 251].
         """
         self.state_file_path = str(state_file_path)
+        if slot_range is not None:
+            self._slots = list(slot_range)
+            self._slots_set = set(self._slots)
+        else:
+            self._slots = _ALL_AI_SLOTS
+            self._slots_set = _ALL_AI_SLOTS_SET
         self._state = self._load_state()
 
     def _load_state(self) -> dict:
@@ -118,19 +129,17 @@ class AIBankManager:
             raise
 
     def next_available_slot(self) -> int:
-        """Find the next free slot in Banks G or H.
-
-        Searches Bank G first (slots 48-55), then Bank H (slots 56-63).
+        """Find the next free slot in the configured range.
 
         Returns:
-            Slot index (integer 48-63) of the first free slot.
+            Slot index of the first untracked slot in self._slots.
 
         Raises:
-            NoAvailableSlotError: Both banks are full (all 16 slots used).
+            NoAvailableSlotError: All configured slots are used.
                                   Message text is per D-10 (locked for CLI display).
         """
         used = {int(k) for k in self._state["used_slots"].keys()}
-        for slot in _ALL_AI_SLOTS:
+        for slot in self._slots:
             if slot not in used:
                 return slot
         raise NoAvailableSlotError()  # D-10: default message per locked constant
@@ -139,15 +148,15 @@ class AIBankManager:
         """Mark a slot as used by a named preset and persist to state file.
 
         Args:
-            slot: Slot index (must be 48-63 — within Banks G or H).
+            slot: Slot index (must be within the configured slot range).
             preset_name: Human-readable preset name stored in the state file.
 
         Raises:
-            ValueError: If slot is outside the AI bank range 48-63.
+            ValueError: If slot is outside the configured range.
         """
-        if slot not in _ALL_AI_SLOTS_SET:
+        if slot not in self._slots_set:
             raise ValueError(
-                f"Slot {slot} not in AI banks (G: 48-55, H: 56-63)"
+                f"Slot {slot} not in configured AI bank range {self._slots}"
             )
         self._state["used_slots"][str(slot)] = {
             "name": preset_name,
@@ -156,8 +165,8 @@ class AIBankManager:
         self._save_state()
 
     def all_candidate_slots(self):
-        """Yield all AI bank slots in allocation order (Bank G first, then H)."""
-        yield from _ALL_AI_SLOTS
+        """Yield all configured AI bank slots in allocation order."""
+        yield from self._slots
 
     def is_used(self, slot: int) -> bool:
         """Return True if this slot is already tracked as used by us."""

@@ -54,6 +54,7 @@ _MSG_CONNECTION = pa.CortexMessageType.Connection     # 49
 _MSG_RECALL_PRESET = pa.CortexMessageType.RecallPreset  # 15
 _MSG_MODEL_REPO = pa.CortexMessageType.ModelRepo      # 51
 _MSG_KEEPALIVE = pa.CortexMessageType.KeepAlive       # 32
+_MSG_SETLIST_POSITION = pa.CortexMessageType.SetlistPosition  # 2
 
 # MessageAction values (NOTE: READ=3, UPDATE=1, CREATE=0 from actual generated enum)
 _ACTION_READ = pa.MessageAction.READ      # 3
@@ -73,6 +74,7 @@ _MSG_CLASS_MAP = {
     pa.CortexMessageType.KeepAlive: pa.KeepAliveMessage,
     pa.CortexMessageType.ResetCommsBuffers: pa.ResetCommsBuffersMessage,
     pa.CortexMessageType.Grid: pa.GridMessage,
+    pa.CortexMessageType.SetlistPosition: pa.SetlistPositionMessage,
 }
 
 
@@ -499,22 +501,46 @@ class SessionManager:
         )
         return reply.preset
 
+    def navigate_to_slot(self, slot: int) -> None:
+        """Navigate the device to a specific user-preset slot before writing.
+
+        Sends SetlistPositionMessage(UPDATE, position=slot, is_factory=False) so
+        the subsequent GridMessage(UPDATE) writes to that slot rather than the
+        currently active one. Sleeps 500ms to let the device load the target slot.
+
+        Args:
+            slot: Slot index 0-255 within the user "My Presets" folder.
+
+        Raises:
+            ValueError: If slot is out of 0-255 range.
+        """
+        if not (0 <= slot <= 255):
+            raise ValueError(f"slot must be in 0-255, got {slot}")
+        nav_msg = pa.SetlistPositionMessage(
+            action=_ACTION_UPDATE,
+            position=slot,
+            is_factory=False,
+        )
+        self._send_message(_MSG_SETLIST_POSITION, nav_msg)
+        logger.debug("SessionManager: navigate_to_slot sent position=%d", slot)
+        time.sleep(0.5)
+
     def write_preset(self, graph, slot: int = 0) -> None:
-        """Write a PresetGraph back to the device.
+        """Write a PresetGraph to a specific user-preset slot on the device.
+
+        Navigates to the target slot via SetlistPositionMessage before writing,
+        ensuring the preset lands in the correct "My Presets" bank position and
+        never touches factory presets.
 
         Per D-04: calls alive() first — raises DeviceLostError if device is gone.
         Does NOT read back after writing (Pitfall 4 — read-after-write stale values).
 
         Security (T-03-11): slot is bounds-checked before any device write.
-        A negative or out-of-range slot raises ValueError at the entry point
-        rather than passing untrusted data to the transport layer.
 
         Args:
             graph: PresetGraph instance to write.
-            slot: Preset slot number on the device (0-255). Defaults to 0.
-                  Callers such as AIBankManager pass the allocated bank slot
-                  (48-63 for banks G/H). Full slot routing (SetlistPosition)
-                  is wired by the CLI in plan 03-04.
+            slot: Slot index 0-255 within the user "My Presets" folder.
+                  Position 0 = Bank 1A, 255 = Bank 32H.
 
         Raises:
             ValueError: If slot is not in the range 0-255 (T-03-11).
@@ -531,6 +557,9 @@ class SessionManager:
         # Use 2.0s timeout: queue backlog from prior reads may delay the Version reply.
         if not self.alive(timeout=2.0):
             raise DeviceLostError("Device disconnected — reconnect your QC and retry.")
+
+        # Navigate to the target slot so the grid write lands there (not the active slot)
+        self.navigate_to_slot(slot)
 
         # Encode PresetGraph → raw protobuf bytes
         raw_bytes = ProtobufCodec.encode(graph)

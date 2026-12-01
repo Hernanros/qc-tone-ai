@@ -28,7 +28,7 @@ if _ENV_FILE.exists():
             if _k.strip() and _v.strip():
                 os.environ.setdefault(_k.strip(), _v.strip())
 
-from qcai.ai_banks import AIBankManager, BANK_G_SLOTS, BANK_H_SLOTS
+from qcai.ai_banks import AIBankManager
 from qcai.artists import ArtistProfiles
 from qcai.block_planner import BlockPlanner
 from qcai.catalog import BlockCatalog
@@ -149,7 +149,14 @@ def main() -> None:
     show_default=True,
     help="Path to AI banks JSON state file.",
 )
-def build(description: str, artist: str | None, state_file: str) -> None:
+@click.option(
+    "--slot",
+    "slot_override",
+    default=None,
+    type=int,
+    help="Force a specific device slot (0-255). Must be untracked by the state file.",
+)
+def build(description: str, artist: str | None, state_file: str, slot_override: int | None) -> None:
     """Generate and push a preset from a natural-language DESCRIPTION.
 
     Runs the full generation pipeline — immediate push, no interactive gate (D-07):
@@ -210,7 +217,24 @@ def build(description: str, artist: str | None, state_file: str) -> None:
         click.echo(str(exc), err=True)
         sys.exit(1)
 
-    # Step 7: Connect to device first so we can verify empty slots before writing
+    # Step 7: Resolve target slot
+    if slot_override is not None:
+        if bank_mgr.is_used(slot_override):
+            click.echo(
+                f"Slot {slot_override} is already tracked in the state file. "
+                f"Use a different slot or clear the state file.",
+                err=True,
+            )
+            sys.exit(1)
+        slot = slot_override
+    else:
+        try:
+            slot = bank_mgr.next_available_slot()
+        except NoAvailableSlotError as exc:
+            click.echo(str(exc), err=True)
+            sys.exit(1)
+
+    # Step 8: Connect and write
     session = SessionManager()
     try:
         session.connect()
@@ -224,36 +248,6 @@ def build(description: str, artist: str | None, state_file: str) -> None:
         click.echo("Device disconnected — reconnect your QC and retry.", err=True)
         sys.exit(1)
 
-    # Step 8: Find an empty slot — skip any that already have a preset on device
-    codec = ProtobufCodec()
-    slot = None
-    try:
-        candidates = list(bank_mgr.all_candidate_slots())
-        for candidate in candidates:
-            if bank_mgr.is_used(candidate):
-                continue  # already allocated by us
-            try:
-                session.recall_preset(candidate)
-                import time; time.sleep(0.3)
-                data = session.read_preset()
-                existing = codec.decode(data)
-                if existing.name and existing.name.strip():
-                    continue  # slot occupied — skip it
-            except Exception:
-                pass  # unreadable = treat as empty
-            slot = candidate
-            break
-    except Exception:
-        pass  # fall back to bank_mgr allocation if device reads fail
-
-    if slot is None:
-        try:
-            slot = bank_mgr.next_available_slot()
-        except NoAvailableSlotError as exc:
-            click.echo(str(exc), err=True)
-            session.close()
-            sys.exit(1)
-
     # Step 9: Write preset to device
     try:
         session.write_preset(graph, slot=slot)
@@ -263,16 +257,17 @@ def build(description: str, artist: str | None, state_file: str) -> None:
     finally:
         session.close()
 
-    # Step 9: Mark slot used ONLY after write_preset succeeds (T-03-13)
+    # Mark slot used ONLY after write_preset succeeds (T-03-13)
     bank_mgr.mark_used(slot, graph.name)
 
     # --- D-08: Print block summary to stdout ---
     # Line 1: Preset name
     click.echo(f"Preset: {graph.name}")
 
-    # Line 2: Slot and bank
-    bank_letter = "G" if slot in BANK_G_SLOTS else "H"
-    click.echo(f"Slot: {slot} (Bank {bank_letter})")
+    # Line 2: Slot in user-facing bank notation: Bank N, Preset A-H
+    bank_num = (slot // 8) + 1
+    preset_letter = chr(65 + slot % 8)
+    click.echo(f"Slot: {slot} (Bank {bank_num}{preset_letter})")
 
     # Line 3: Signal chain — block names from catalog, sorted by column
     all_blocks = []
