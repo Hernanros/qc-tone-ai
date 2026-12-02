@@ -124,7 +124,23 @@ Plans:
   3. A downloaded cloud preset can be pushed to the device in a single command without manual file handling
   4. When Neural DSP's frontend selectors change and Cloud automation breaks, only the adapter layer needs updating — no changes to business logic
 
-**Plans**: TBD
+**Plans**: 4 plans
+Plans:
+**Wave 0**
+
+- [ ] 04-01-PLAN.md — Wave 0 foundation: install playwright+chromium+httpx, add CloudError/SelectorDriftError, scaffold cloud_models + test stubs, MANDATORY manual DevTools investigation on cloud.neuraldsp.com *(no deps; autonomous: false — httpx legitimacy gate + DevTools checkpoint)*
+
+**Wave 1** *(blocked on Wave 0)*
+
+- [ ] 04-02-PLAN.md — qc search vertical slice: CloudBrowser (context manager, _ensure_authenticated with 0o600 session file, XHR-interception search), qc search CLI command *(blocked on 04-01, autonomous)*
+
+**Wave 2** *(blocked on Wave 1)*
+
+- [ ] 04-03-PLAN.md — qc download vertical slice: CloudLibrary file I/O, CloudBrowser.download (XHR + httpx for preset binary; metadata-only for captures per Research Critical Finding 2), qc download CLI command *(blocked on 04-02, autonomous)*
+
+**Wave 3** *(blocked on Wave 2)*
+
+- [ ] 04-04-PLAN.md — qc push vertical slice: cli.push dispatches by file extension (.pb → ProtobufCodec.decode_bytes → SessionManager.write_preset; .json → reject with WiFi-sync hint), end-to-end hardware gate *(blocked on 04-03, autonomous: false — hardware checkpoint)*
 
 ### Phase 5: CLI & Integration
 
@@ -152,5 +168,5 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5
 | 1. Protocol Foundation | 6/6 | Complete ✓ | 2026-11-30 — qc read ✓, round-trip ✓, 81 tests green |
 | 2. Knowledge Base | 5/5 | Complete ✓ | 2026-11-30 — 633-block catalog seeded from live QC; Archetype blocks confirmed; wire-index order documented; 119 offline + 3 HW tests green |
 | 3. AI Generation | 3/4 | In Progress|  |
-| 4. Cortex Cloud | 0/TBD | Not started | - |
+| 4. Cortex Cloud | 0/4 | Not started | - |
 | 5. CLI & Integration | 0/TBD | Not started | - |
