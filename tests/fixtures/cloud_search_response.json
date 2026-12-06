@@ -1,1 +1,63 @@
-{"results": []}
+{
+    "requestId": "1ec1e13d-521d-4950-9773-95cd451d6cbf",
+    "type": "preset",
+    "numberOfResults": 471,
+    "data": [
+        {
+            "productId": "a1e5d143-bcab-4b1c-8b96-3962e39937f0",
+            "name": "Plexi",
+            "tags": [],
+            "createdAt": "2024-10-02 15:25:25",
+            "orderingDate": "2024-10-02 15:25:25",
+            "authorId": "553e7d83-6375-4077-9f83-096866218b56",
+            "authorUsername": "dferrer",
+            "authorImageUri": "https://cdn.neuraldsp.com/profile-images/f48f29f2-765f-484a-83b7-d79509416d81",
+            "published": true,
+            "liked": false,
+            "starred": false,
+            "downloadState": "not_downloaded",
+            "likes": 0,
+            "stars": 0,
+            "downloads": 10,
+            "type": "preset",
+            "imageUri": "https://cdn.neuraldsp.com/product-images/12f1d4c2-2b2f-47e6-8b20-f21aa7f483f4",
+            "description": "",
+            "creatorType": "quad",
+            "creatorVersion": "3.0.0",
+            "metadata": {
+                "instrumentType": "guitar"
+            }
+        },
+        {
+            "productId": "d25e9402-e74d-4601-a9e1-5dbd4425d54d",
+            "name": "Plexi",
+            "tags": ["Plexi", "Marshall", "Marshall Plexi", "Lincoln Brewster"],
+            "createdAt": "2022-01-10 08:24:29",
+            "orderingDate": "2022-01-10 08:24:29",
+            "authorId": "4bb3e0ac-89e1-4970-845a-46830724cc0e",
+            "authorUsername": "JoelHunt",
+            "published": true,
+            "liked": false,
+            "starred": false,
+            "downloadState": "not_downloaded",
+            "likes": 0,
+            "stars": 0,
+            "downloads": 149,
+            "type": "preset",
+            "imageUri": "https://cdn.neuraldsp.com/product-images/e00bcfab-d8f9-4c2f-a754-fc5448581362",
+            "description": "",
+            "creatorType": "quad",
+            "creatorVersion": "1.2.2",
+            "metadata": {
+                "instrumentType": "instrument_not_set"
+            }
+        }
+    ],
+    "numberOfPages": 27,
+    "page": 0,
+    "sort": {
+        "sortDirection": "descending",
+        "sortOption": "relevance"
+    },
+    "size": 18
+}

@@ -16,16 +16,19 @@ class CloudSearchResult:
     """One Cortex Cloud search result item.
 
     Returned by CloudBrowser.search(); displayed by `qc search`.
-    Fields marked ASSUMED must be verified against live API in Wave 0.
+    Field mapping from live API (verified Wave 0 DevTools):
+      productId → id, authorUsername → author, stars/downloads preserved as-is.
+    No rating field exists in the API; stars (int) is the closest equivalent.
     """
 
-    id: str                            # Cortex Cloud item ID (for qc download <id>)
+    id: str           # maps from API field: productId
     name: str
-    author: str
-    rating: float                      # e.g. 4.7 — [ASSUMED field name]
-    item_type: str                     # "preset" | "capture"
-    description: str = ""             # [ASSUMED — may be absent from search API]
-    block_count: Optional[int] = None  # [ASSUMED — may require detail page call]
+    author: str       # maps from API field: authorUsername
+    item_type: str    # "preset" | "capture"
+    stars: int = 0    # API field: stars (like count — not a 5-star rating)
+    downloads: int = 0
+    description: str = ""
+    block_count: Optional[int] = None  # absent from search results; requires detail call
 
 
 @dataclass
