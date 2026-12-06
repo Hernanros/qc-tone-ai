@@ -74,3 +74,25 @@ class NoAvailableSlotError(QCToneAIError):
 
     def __init__(self, message: str = None):
         super().__init__(message if message is not None else self._DEFAULT_MSG)
+
+
+# ---------------------------------------------------------------------------
+# Phase 4 — Cortex Cloud error types
+# ---------------------------------------------------------------------------
+
+
+class CloudError(QCToneAIError):
+    """Playwright or HTTP failure during Cortex Cloud automation.
+
+    Wraps exceptions from playwright.sync_api and httpx into the project
+    error hierarchy so CLI can catch with a single `except QCToneAIError`.
+    """
+
+
+class SelectorDriftError(CloudError):
+    """A Playwright selector timed out — Neural DSP redeployed the frontend.
+
+    Raised by CloudBrowser whenever wait_for_selector() fails (D-11).
+    Signals that cloud_browser.py selectors need manual verification
+    against the live site (see PITFALLS.md Pitfall 2 and Pitfall 7).
+    """
