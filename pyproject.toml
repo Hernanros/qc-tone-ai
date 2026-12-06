@@ -8,6 +8,8 @@ dependencies = [
     "anthropic>=0.117.0",
     "click>=8.0",
     "rich>=13.0",
+    "playwright>=1.40",
+    "httpx>=0.27",
 ]
 
 [project.scripts]
