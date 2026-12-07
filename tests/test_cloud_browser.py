@@ -8,38 +8,392 @@ inject fake response objects via page.on("response", handler) call capture.
 """
 from __future__ import annotations
 
+import json
+import pathlib
+from types import SimpleNamespace
+from unittest.mock import MagicMock, call, patch, ANY
+
 import pytest
 
-from qcai.cloud_models import CloudSearchResult, CloudPreset
+from qcai.cloud_browser import CloudBrowser, SESSION_PATH, CLOUD_URL, LOGIN_URL, POST_LOGIN_SELECTOR
+from qcai.cloud_models import CloudSearchResult
+from qcai.errors import CloudError, SelectorDriftError
+
+# ---------------------------------------------------------------------------
+# Fixture path
+# ---------------------------------------------------------------------------
+
+_FIXTURE_PATH = pathlib.Path(__file__).parent / "fixtures" / "cloud_search_response.json"
 
 
-@pytest.mark.skip(reason="Wave 1 implements CloudBrowser.search")
-def test_search_returns_results():
-    """CloudBrowser.search() returns a list of CloudSearchResult."""
-    from qcai.cloud_browser import CloudBrowser  # noqa: F401
-    r = CloudSearchResult(id="x", name="Plexi", author="NeuralDSP", rating=4.5, item_type="preset")
-    assert r.name == "Plexi"
+# ---------------------------------------------------------------------------
+# Shared helpers
+# ---------------------------------------------------------------------------
+
+def _make_fake_response(url: str, json_body: dict, status: int = 200) -> SimpleNamespace:
+    """Build a fake Playwright response object for XHR interception tests."""
+    return SimpleNamespace(
+        url=url,
+        status=status,
+        headers={"content-type": "application/json"},
+        json=lambda: json_body,
+    )
 
 
-@pytest.mark.skip(reason="Wave 1 implements CloudBrowser.search")
-def test_search_result_metadata():
-    """CloudSearchResult carries name/author/rating/item_type when wired."""
-    r = CloudSearchResult(id="abc", name="Plexi Crunch", author="Neural", rating=4.7, item_type="preset")
-    assert r.author == "Neural"
-    assert r.rating == 4.7
-    assert r.item_type == "preset"
+def _make_mock_pw_context(fake_responses: list = None):
+    """Return (mock_pw, mock_page) with sync_playwright internals wired.
+
+    mock_pw.chromium.launch() → mock_browser → mock_ctx → mock_page
+
+    If fake_responses is provided, page.on("response", handler) will
+    immediately invoke handler for each fake response (simulating XHR capture).
+    page.wait_for_selector is set to return MagicMock() (simulates authenticated
+    or search-result-ready state).
+    """
+    mock_page = MagicMock()
+    mock_ctx = MagicMock()
+    mock_browser = MagicMock()
+    mock_pw = MagicMock()
+
+    mock_pw.chromium.launch.return_value = mock_browser
+    mock_browser.new_context.return_value = mock_ctx
+    mock_ctx.new_page.return_value = mock_page
+
+    # Simulate page.on("response", handler) — invoke handler immediately
+    if fake_responses:
+        def fake_on(event, handler):
+            if event == "response":
+                for resp in fake_responses:
+                    handler(resp)
+        mock_page.on.side_effect = fake_on
+
+    # Suppress wait_for_selector (simulate authenticated and results-ready state)
+    mock_page.wait_for_selector.return_value = MagicMock()
+
+    return mock_pw, mock_page
 
 
-@pytest.mark.skip(reason="Wave 1 implements SelectorDriftError wrapping")
-def test_search_selector_drift():
-    """SelectorDriftError is raised when wait_for_selector times out."""
-    from qcai.errors import SelectorDriftError  # noqa: F401
-    r = CloudSearchResult(id="x", name="n", author="a", rating=0.0, item_type="preset")
-    assert r.id == "x"
+# ---------------------------------------------------------------------------
+# Task 1: CloudBrowser lifecycle and authentication
+# ---------------------------------------------------------------------------
+
+class TestCloudBrowserLifecycle:
+    """Test 1-5 from Plan 04-02 Task 1 behaviors."""
+
+    def test_cloudbrowser_enter_restores_session(self, tmp_path):
+        """When SESSION_PATH exists, new_context is called with storage_state arg."""
+        session_path = tmp_path / "cloud_session.json"
+        session_path.write_text("{}")  # Create a fake session file
+
+        mock_pw, mock_page = _make_mock_pw_context()
+
+        with patch("qcai.cloud_browser.sync_playwright") as mock_sync_pw, \
+             patch("qcai.cloud_browser.SESSION_PATH", session_path):
+            mock_sync_pw.return_value.start.return_value = mock_pw
+            with CloudBrowser() as browser:
+                pass
+
+        mock_browser = mock_pw.chromium.launch.return_value
+        mock_browser.new_context.assert_called_once_with(
+            storage_state=str(session_path)
+        )
+
+    def test_cloudbrowser_enter_no_session_file(self, tmp_path):
+        """When SESSION_PATH does NOT exist, new_context is called without storage_state."""
+        session_path = tmp_path / "cloud_session.json"
+        # Do NOT create the file
+
+        mock_pw, mock_page = _make_mock_pw_context()
+
+        with patch("qcai.cloud_browser.sync_playwright") as mock_sync_pw, \
+             patch("qcai.cloud_browser.SESSION_PATH", session_path):
+            mock_sync_pw.return_value.start.return_value = mock_pw
+            with CloudBrowser() as browser:
+                pass
+
+        mock_browser = mock_pw.chromium.launch.return_value
+        # Called with no keyword args (no storage_state)
+        mock_browser.new_context.assert_called_once_with()
+
+    def test_cloudbrowser_exit_closes_browser(self, tmp_path):
+        """__exit__ calls browser.close() before pw.stop()."""
+        session_path = tmp_path / "cloud_session.json"
+        mock_pw, mock_page = _make_mock_pw_context()
+        call_order = []
+
+        with patch("qcai.cloud_browser.sync_playwright") as mock_sync_pw, \
+             patch("qcai.cloud_browser.SESSION_PATH", session_path):
+            mock_sync_pw.return_value.start.return_value = mock_pw
+
+            mock_browser = mock_pw.chromium.launch.return_value
+            mock_browser.close.side_effect = lambda: call_order.append("close")
+            mock_pw.stop.side_effect = lambda: call_order.append("stop")
+
+            with CloudBrowser() as browser:
+                pass  # __exit__ fires here
+
+        assert call_order == ["close", "stop"], (
+            "browser.close() must be called before pw.stop()"
+        )
+
+    def test_ensure_authenticated_passes_when_profile_element_present(self, tmp_path):
+        """When wait_for_selector succeeds, _ensure_authenticated returns without re-login."""
+        session_path = tmp_path / "cloud_session.json"
+        mock_pw, mock_page = _make_mock_pw_context()
+        # wait_for_selector already returns MagicMock (default) = authenticated
+
+        with patch("qcai.cloud_browser.sync_playwright") as mock_sync_pw, \
+             patch("qcai.cloud_browser.SESSION_PATH", session_path):
+            mock_sync_pw.return_value.start.return_value = mock_pw
+            with CloudBrowser() as browser:
+                browser._ensure_authenticated()
+
+        # Only one launch call: the one in __enter__ (headless=True)
+        assert mock_pw.chromium.launch.call_count == 1
+        assert mock_pw.chromium.launch.call_args_list[0].kwargs.get("headless", True) is True
+
+    def test_ensure_authenticated_triggers_relogin_on_timeout(self, tmp_path):
+        """When session probe times out, a visible browser is launched for re-login."""
+        session_path = tmp_path / "cloud_session.json"
+
+        mock_page_headless = MagicMock()
+        mock_ctx_headless = MagicMock()
+        mock_browser_headless = MagicMock()
+
+        mock_page_visible = MagicMock()
+        mock_ctx_visible = MagicMock()
+        mock_browser_visible = MagicMock()
+
+        mock_browser_headless_new = MagicMock()
+        mock_ctx_headless_new = MagicMock()
+        mock_page_headless_new = MagicMock()
+
+        mock_pw = MagicMock()
+        mock_pw.chromium.launch.side_effect = [
+            mock_browser_headless,       # __enter__: headless=True
+            mock_browser_visible,        # re-login: headless=False
+            mock_browser_headless_new,   # reinit: headless=True
+        ]
+
+        mock_browser_headless.new_context.return_value = mock_ctx_headless
+        mock_ctx_headless.new_page.return_value = mock_page_headless
+
+        # Probe fails — session expired
+        mock_page_headless.wait_for_selector.side_effect = Exception("Timeout 3000ms")
+
+        # Visible browser login succeeds
+        mock_browser_visible.new_context.return_value = mock_ctx_visible
+        mock_ctx_visible.new_page.return_value = mock_page_visible
+        mock_page_visible.wait_for_selector.return_value = MagicMock()
+
+        # storage_state creates a real file so chmod works
+        def fake_storage_state(path):
+            pathlib.Path(path).write_text("{}")
+
+        mock_ctx_visible.storage_state.side_effect = fake_storage_state
+
+        # Reinit context
+        mock_browser_headless_new.new_context.return_value = mock_ctx_headless_new
+        mock_ctx_headless_new.new_page.return_value = mock_page_headless_new
+
+        with patch("qcai.cloud_browser.sync_playwright") as mock_sync_pw, \
+             patch("qcai.cloud_browser.SESSION_PATH", session_path):
+            mock_sync_pw.return_value.start.return_value = mock_pw
+            with CloudBrowser() as browser:
+                browser._ensure_authenticated()
+
+        # Visible browser was launched with headless=False
+        assert mock_pw.chromium.launch.call_count == 3
+        assert mock_pw.chromium.launch.call_args_list[1].kwargs.get("headless") is False
+
+        # storage_state was saved and wait was 120000ms
+        mock_ctx_visible.storage_state.assert_called_once()
+        mock_page_visible.wait_for_selector.assert_called_once_with(
+            POST_LOGIN_SELECTOR, timeout=120_000
+        )
+
+    def test_session_file_is_0o600(self, tmp_path):
+        """After re-login, SESSION_PATH file has mode 0o600."""
+        session_path = tmp_path / "cloud_session.json"
+
+        mock_page_headless = MagicMock()
+        mock_ctx_headless = MagicMock()
+        mock_browser_headless = MagicMock()
+
+        mock_page_visible = MagicMock()
+        mock_ctx_visible = MagicMock()
+        mock_browser_visible = MagicMock()
+
+        mock_browser_headless_new = MagicMock()
+        mock_ctx_headless_new = MagicMock()
+        mock_page_headless_new = MagicMock()
+
+        mock_pw = MagicMock()
+        mock_pw.chromium.launch.side_effect = [
+            mock_browser_headless,
+            mock_browser_visible,
+            mock_browser_headless_new,
+        ]
+
+        mock_browser_headless.new_context.return_value = mock_ctx_headless
+        mock_ctx_headless.new_page.return_value = mock_page_headless
+        mock_page_headless.wait_for_selector.side_effect = Exception("Timeout 3000ms")
+
+        mock_browser_visible.new_context.return_value = mock_ctx_visible
+        mock_ctx_visible.new_page.return_value = mock_page_visible
+        mock_page_visible.wait_for_selector.return_value = MagicMock()
+
+        def fake_storage_state(path):
+            pathlib.Path(path).write_text("{}")
+
+        mock_ctx_visible.storage_state.side_effect = fake_storage_state
+
+        mock_browser_headless_new.new_context.return_value = mock_ctx_headless_new
+        mock_ctx_headless_new.new_page.return_value = mock_page_headless_new
+
+        with patch("qcai.cloud_browser.sync_playwright") as mock_sync_pw, \
+             patch("qcai.cloud_browser.SESSION_PATH", session_path):
+            mock_sync_pw.return_value.start.return_value = mock_pw
+            with CloudBrowser() as browser:
+                browser._ensure_authenticated()
+
+        assert session_path.exists(), "Session file must be created"
+        assert session_path.stat().st_mode & 0o777 == 0o600, (
+            "Session file must have mode 0o600 (owner-read-write only)"
+        )
 
 
-@pytest.mark.skip(reason="Wave 2 implements CloudBrowser.download_preset")
-def test_download_writes_file():
-    """CloudBrowser.download_preset() writes binary to disk and returns path."""
-    p = CloudPreset(id="x", name="n", author="a", item_type="preset")
-    assert p.local_path == ""
+# ---------------------------------------------------------------------------
+# Task 2: CloudBrowser.search() with XHR interception
+# ---------------------------------------------------------------------------
+
+class TestCloudBrowserSearch:
+    """Test 1-6 from Plan 04-02 Task 2 behaviors."""
+
+    def test_search_returns_results(self, tmp_path):
+        """CloudBrowser.search() returns a non-empty list of CloudSearchResult."""
+        fixture = json.loads(_FIXTURE_PATH.read_text())
+        fake_resp = _make_fake_response(
+            "https://cloud-api.neuraldsp.com/search/v1/for/preset?query=plexi",
+            fixture,
+        )
+        mock_pw, mock_page = _make_mock_pw_context([fake_resp])
+
+        with patch("qcai.cloud_browser.sync_playwright") as mock_sync_pw, \
+             patch("qcai.cloud_browser.SESSION_PATH", tmp_path / "session.json"):
+            mock_sync_pw.return_value.start.return_value = mock_pw
+            with CloudBrowser() as browser:
+                results = browser.search("plexi")
+
+        assert isinstance(results, list)
+        assert len(results) > 0
+        assert all(isinstance(r, CloudSearchResult) for r in results)
+
+    def test_search_result_metadata(self, tmp_path):
+        """Each CloudSearchResult has non-empty id, name, author, item_type, and int stars."""
+        fixture = json.loads(_FIXTURE_PATH.read_text())
+        fake_resp = _make_fake_response(
+            "https://cloud-api.neuraldsp.com/search/v1/for/preset?query=plexi",
+            fixture,
+        )
+        mock_pw, mock_page = _make_mock_pw_context([fake_resp])
+
+        with patch("qcai.cloud_browser.sync_playwright") as mock_sync_pw, \
+             patch("qcai.cloud_browser.SESSION_PATH", tmp_path / "session.json"):
+            mock_sync_pw.return_value.start.return_value = mock_pw
+            with CloudBrowser() as browser:
+                results = browser.search("plexi")
+
+        assert results, "Expected at least one result from fixture"
+        for r in results:
+            assert r.id, f"id must be non-empty, got {r.id!r}"
+            assert r.name, f"name must be non-empty, got {r.name!r}"
+            assert r.author, f"author must be non-empty, got {r.author!r}"
+            assert r.item_type in ("preset", "neural_capture"), (
+                f"item_type must be 'preset' or 'neural_capture', got {r.item_type!r}"
+            )
+            assert isinstance(r.stars, int), (
+                f"stars must be int (no float rating field in API), got {type(r.stars)}"
+            )
+
+    def test_search_selector_drift(self, tmp_path):
+        """SelectorDriftError is raised when wait_for_selector times out in search()."""
+        mock_pw, mock_page = _make_mock_pw_context()
+
+        with patch("qcai.cloud_browser.sync_playwright") as mock_sync_pw, \
+             patch("qcai.cloud_browser.SESSION_PATH", tmp_path / "session.json"):
+            mock_sync_pw.return_value.start.return_value = mock_pw
+            with CloudBrowser() as browser:
+                # Bypass auth (which also calls wait_for_selector successfully)
+                browser._ensure_authenticated = MagicMock()
+                # Make the search wait_for_selector fail
+                mock_page.wait_for_selector.side_effect = Exception(
+                    "Timeout 5000ms exceeded"
+                )
+                with pytest.raises(SelectorDriftError) as exc_info:
+                    browser.search("anything")
+
+        assert "not found" in str(exc_info.value)
+
+    def test_search_url_encodes_query(self, tmp_path):
+        """CloudBrowser.search() percent-encodes the query before passing to page.goto (T-04-02)."""
+        mock_pw, mock_page = _make_mock_pw_context()
+
+        with patch("qcai.cloud_browser.sync_playwright") as mock_sync_pw, \
+             patch("qcai.cloud_browser.SESSION_PATH", tmp_path / "session.json"):
+            mock_sync_pw.return_value.start.return_value = mock_pw
+            with CloudBrowser() as browser:
+                browser.search("hello world & more")
+
+        # The search goto call is after _ensure_authenticated's goto
+        goto_calls = mock_page.goto.call_args_list
+        # _ensure_authenticated navigates to CLOUD_URL first, then search navigates
+        search_urls = [c[0][0] for c in goto_calls if "search" in c[0][0]]
+        assert search_urls, "Expected at least one goto call for the search URL"
+        assert "hello+world+%26+more" in search_urls[0], (
+            f"Expected URL-encoded query in {search_urls[0]!r}"
+        )
+
+    def test_search_limit_respected(self, tmp_path):
+        """When fixture has 10 results and limit=5, returned list length is exactly 5."""
+        # Build a fixture body with 10 items
+        base_item = {
+            "productId": "id-X",
+            "name": "Preset X",
+            "authorUsername": "user",
+            "stars": 0,
+            "downloads": 0,
+            "type": "preset",
+            "description": "",
+        }
+        items = [
+            {**base_item, "productId": f"id-{i}", "name": f"Preset {i}"}
+            for i in range(10)
+        ]
+        body = {"data": items, "type": "preset", "numberOfResults": 10}
+        fake_resp = _make_fake_response(
+            "https://cloud-api.neuraldsp.com/search/v1/for/preset?query=test",
+            body,
+        )
+        mock_pw, mock_page = _make_mock_pw_context([fake_resp])
+
+        with patch("qcai.cloud_browser.sync_playwright") as mock_sync_pw, \
+             patch("qcai.cloud_browser.SESSION_PATH", tmp_path / "session.json"):
+            mock_sync_pw.return_value.start.return_value = mock_pw
+            with CloudBrowser() as browser:
+                results = browser.search("test", limit=5)
+
+        assert len(results) == 5, f"Expected 5, got {len(results)}"
+
+    def test_search_calls_ensure_authenticated(self, tmp_path):
+        """CloudBrowser.search() calls _ensure_authenticated() before navigating."""
+        mock_pw, mock_page = _make_mock_pw_context()
+
+        with patch("qcai.cloud_browser.sync_playwright") as mock_sync_pw, \
+             patch("qcai.cloud_browser.SESSION_PATH", tmp_path / "session.json"):
+            mock_sync_pw.return_value.start.return_value = mock_pw
+            with CloudBrowser() as browser:
+                with patch.object(browser, "_ensure_authenticated") as mock_ensure:
+                    browser.search("test query")
+
+        mock_ensure.assert_called_once()
