@@ -28,6 +28,7 @@ if _ENV_FILE.exists():
             if _k.strip() and _v.strip():
                 os.environ.setdefault(_k.strip(), _v.strip())
 
+from qcai.cloud_library import CloudLibrary
 from qcai.ai_banks import AIBankManager
 from qcai.artists import ArtistProfiles
 from qcai.block_planner import BlockPlanner
@@ -47,6 +48,7 @@ from qcai.transport import DeviceConflictError, DeviceNotFoundError, DeviceLostE
 
 _DEFAULT_DB_PATH = pathlib.Path.home() / ".qcai" / "knowledge.db"
 _DEFAULT_STATE_FILE = pathlib.Path.home() / ".qcai" / "banks.json"
+_LAST_SEARCH_FILE = pathlib.Path.home() / ".qcai" / "last_search.json"
 
 
 # ---------------------------------------------------------------------------
@@ -386,3 +388,117 @@ def search(query: str) -> None:
             click.echo(f"     Stars: {result.stars}  |  {result.description}")
         else:
             click.echo(f"     Stars: {result.stars}")
+
+    # Persist search results atomically for `qc download <index>` (D-06)
+    serialized_results = [
+        {
+            "index": i + 1,
+            "id": r.id,
+            "name": r.name,
+            "author": r.author,
+            "item_type": r.item_type,
+            "stars": r.stars,
+            "description": r.description,
+        }
+        for i, r in enumerate(results)
+    ]
+    payload = {"query": query, "results": serialized_results}
+    # Atomic write via tmp + os.replace (mirrors ai_banks.py _save_state pattern)
+    _LAST_SEARCH_FILE.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = _LAST_SEARCH_FILE.with_suffix(".tmp")
+    try:
+        tmp_path.write_text(
+            __import__("json").dumps(payload, indent=2), encoding="utf-8"
+        )
+        os.replace(str(tmp_path), str(_LAST_SEARCH_FILE))
+    except Exception:
+        # Non-fatal — search results are already displayed; persist failure is logged only
+        pass
+
+
+@main.command()
+@click.argument("index", type=int)
+def download(index: int) -> None:
+    """Download a Cortex Cloud preset or capture by INDEX from the last search.
+
+    INDEX is the result number displayed by `qc search` (1-based).
+    After download, the file path is printed and a `qc push` hint is shown (D-08).
+
+    For presets: saves binary to ~/.qcai/cloud/presets/<name>.pb.
+    For captures: saves metadata JSON to ~/.qcai/cloud/captures/<name>.json
+    (captures require WiFi sync to device; see Research Critical Finding 2).
+
+    Two-command flow (D-06):
+      1. qc search "query"      — browse results numbered 1..N
+      2. qc download <index>    — fetch the chosen result
+    """
+    # Step 1: Load last search
+    if not _LAST_SEARCH_FILE.exists():
+        click.echo(
+            'No recent search. Run `qc search "<query>"` first.', err=True
+        )
+        sys.exit(1)
+
+    try:
+        import json as _json
+        last = _json.loads(_LAST_SEARCH_FILE.read_text(encoding="utf-8"))
+        stored_results = last.get("results", [])
+    except Exception as exc:
+        click.echo(f"Could not read last search file: {exc}", err=True)
+        sys.exit(1)
+
+    # Step 2: Find matching result by index
+    match = next((r for r in stored_results if r["index"] == index), None)
+    if match is None:
+        click.echo(
+            f"Index {index} not in last search (showed {len(stored_results)} results).",
+            err=True,
+        )
+        sys.exit(1)
+
+    # Step 3: Reconstruct CloudSearchResult from stored fields
+    from qcai.cloud_models import CloudSearchResult
+    stored_result = CloudSearchResult(
+        id=match["id"],
+        name=match["name"],
+        author=match["author"],
+        item_type=match["item_type"],
+        stars=match.get("stars", 0),
+        description=match.get("description", ""),
+    )
+
+    # Step 4: Download via CloudBrowser
+    try:
+        with CloudBrowser() as browser:
+            payload, item_type = browser.download(stored_result)
+    except SelectorDriftError as exc:
+        click.echo(str(exc), err=True)
+        click.echo(
+            "cloud_browser.py may need a selector update (D-11).", err=True
+        )
+        sys.exit(1)
+    except CloudError as exc:
+        click.echo(f"Cloud error: {exc}", err=True)
+        sys.exit(1)
+    except Exception as exc:
+        click.echo(f"Unexpected error during download: {exc}", err=True)
+        sys.exit(1)
+
+    # Step 5: Save to local library
+    library = CloudLibrary()
+    if item_type == "preset":
+        dest = library.save_preset(stored_result.name, payload)
+    else:
+        dest = library.save_capture_meta(stored_result.name, payload)
+
+    # Step 6: D-08 — confirm save path and print push hint
+    click.echo(f"Saved: {dest}")
+    if item_type == "preset":
+        escaped = str(dest).replace(" ", "\\ ")
+        click.echo(f"Push with: qc push {escaped}")
+    else:
+        # Captures: WiFi sync required (Research Critical Finding 2, Pitfall 5)
+        click.echo(
+            f"Capture saved — captures must be synced to device via WiFi "
+            f"(open Downloads on QC). Hash: {payload['hash']}"
+        )

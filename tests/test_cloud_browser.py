@@ -594,3 +594,61 @@ class TestCloudBrowserDownload:
                 browser._ensure_authenticated = MagicMock()
                 with pytest.raises(CloudError, match="403"):
                     browser.download(result)
+
+
+# ---------------------------------------------------------------------------
+# Task 3: qc download CLI integration test
+# ---------------------------------------------------------------------------
+
+def test_download_cli_flow(tmp_path):
+    """qc download 1 uses last_search.json, calls CloudBrowser.download, prints Saved: path."""
+    import json
+    from click.testing import CliRunner
+    from qcai.cli import main
+
+    # Pre-populate last search file
+    last_search = {
+        "query": "plexi",
+        "results": [
+            {
+                "index": 1,
+                "id": "abc123",
+                "name": "Plexi Crunch",
+                "author": "user",
+                "item_type": "preset",
+                "stars": 5,
+                "description": "British crunch",
+            }
+        ],
+    }
+    last_search_file = tmp_path / "last_search.json"
+    last_search_file.write_text(json.dumps(last_search), encoding="utf-8")
+
+    # Fake saved preset path
+    fake_dest = tmp_path / "presets" / "Plexi Crunch.pb"
+    fake_dest.parent.mkdir(parents=True)
+    fake_dest.write_bytes(b"fake")
+
+    runner = CliRunner()
+
+    with patch("qcai.cli._LAST_SEARCH_FILE", last_search_file), \
+         patch("qcai.cli.CloudBrowser") as mock_browser_cls, \
+         patch("qcai.cli.CloudLibrary") as mock_lib_cls:
+        # Wire CloudBrowser.download to return fake bytes
+        mock_browser_instance = MagicMock()
+        mock_browser_cls.return_value.__enter__ = MagicMock(return_value=mock_browser_instance)
+        mock_browser_cls.return_value.__exit__ = MagicMock(return_value=False)
+        mock_browser_instance.download.return_value = (b"\x50\x42binary", "preset")
+
+        # Wire CloudLibrary.save_preset to return fake_dest
+        mock_lib_instance = MagicMock()
+        mock_lib_cls.return_value = mock_lib_instance
+        mock_lib_instance.save_preset.return_value = fake_dest
+
+        result = runner.invoke(main, ["download", "1"])
+
+    assert result.exit_code == 0, f"Expected exit 0, got {result.exit_code}: {result.output}"
+    assert "Saved:" in result.output, f"Expected 'Saved:' in output: {result.output!r}"
+    assert "Push with: qc push" in result.output, (
+        f"Expected push hint in output: {result.output!r}"
+    )
