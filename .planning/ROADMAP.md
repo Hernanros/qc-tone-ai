@@ -136,7 +136,7 @@ Plans:
 
 **Wave 2** *(blocked on Wave 1)*
 
-- [ ] 04-03-PLAN.md — qc download vertical slice: CloudLibrary file I/O, CloudBrowser.download (XHR + httpx for preset binary; metadata-only for captures per Research Critical Finding 2), qc download CLI command *(blocked on 04-02, autonomous)*
+- [x] 04-03-PLAN.md — qc download vertical slice: CloudLibrary file I/O, CloudBrowser.download (XHR + httpx for preset binary; metadata-only for captures per Research Critical Finding 2), qc download CLI command *(blocked on 04-02, autonomous)*
 
 **Wave 3** *(blocked on Wave 2)*
 
@@ -168,5 +168,5 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5
 | 1. Protocol Foundation | 6/6 | Complete ✓ | 2026-11-30 — qc read ✓, round-trip ✓, 81 tests green |
 | 2. Knowledge Base | 5/5 | Complete ✓ | 2026-11-30 — 633-block catalog seeded from live QC; Archetype blocks confirmed; wire-index order documented; 119 offline + 3 HW tests green |
 | 3. AI Generation | 3/4 | In Progress|  |
-| 4. Cortex Cloud | 0/4 | Not started | - |
+| 4. Cortex Cloud | 3/4 | In Progress | - |
 | 5. CLI & Integration | 0/TBD | Not started | - |

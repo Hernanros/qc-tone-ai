@@ -3,9 +3,9 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
 status: executing
-stopped_at: Completed 04-02-PLAN.md
-last_updated: "2026-12-07T13:32:41Z"
-last_activity: 2026-12-07 -- Phase 4 Plan 02 complete (qc search vertical slice)
+stopped_at: Completed 04-03-PLAN.md
+last_updated: "2026-12-07T13:41:19Z"
+last_activity: 2026-12-07 -- Phase 4 Plan 03 complete (qc download vertical slice)
 progress:
   total_phases: 5
   completed_phases: 3
@@ -26,9 +26,9 @@ See: .planning/PROJECT.md (updated 2026-11-29)
 ## Current Position
 
 Phase: 4 of 5 (Cortex Cloud) — IN PROGRESS
-Plan: 04-02 complete (qc search vertical slice); 04-03 (qc download) next
+Plan: 04-03 complete (qc download vertical slice); 04-04 (qc push) next
 Status: Executing Phase 4
-Last activity: 2026-12-07 -- Phase 4 Plan 02 complete (qc search vertical slice)
+Last activity: 2026-12-07 -- Phase 4 Plan 03 complete (qc download vertical slice)
 
 Progress: [█████████░] 93%
 
@@ -123,6 +123,10 @@ Recent decisions affecting current work:
 - 04-02: _SEARCH_RESULT_SELECTOR = "main" fallback — WAVE0 §5 did not capture data-testid for search results; 'main' HTML landmark used until Wave 1 dev run verification
 - 04-02: SelectorDriftError raised from both _ensure_authenticated (120s timeout) and search() (5s timeout) for consistent error surface to CLI
 - 04-02: Playwright context manager __enter__/__exit__ (not connect/close) — Playwright lifecycle is inherently context-managed; mirrors session.py analog
+- 04-03: download() dispatches on "neural_capture" (not "capture") per WAVE0 §8 verified API field value
+- 04-03: Binary URL key search order: downloadUrl→fileUrl→binaryUrl→presignedUrl→url (WAVE0 §6 not captured; assumption)
+- 04-03: last_search.json persisted atomically after qc search display using tmp+os.replace; non-fatal on write failure
+- 04-03: Capture download saves metadata only (id/name/author/hash); WiFi sync message printed per Critical Finding 2
 - 02-05: CONFIRMED Archetype wire-index order (from live QC 2026-11-30):
   - cory-wong / D.I. Funk Console: [0]COMP [1]ATTACK [2]TUBE SAT [3]HIGH PASS [4]LOW PASS [5]LOWS [6]LOWS FREQ [7]MIDS [8]MIDS FREQ [9]HIGHS [10]HIGHS FREQ [11]OUTPUT
   - cory-wong / The Clean Machine: [0]BRIGHT [1]VOLUME [2]BASS [3]MIDDLE [4]TREBLE [5]OUTPUT [6]PRESENCE
