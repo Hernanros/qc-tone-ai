@@ -417,6 +417,82 @@ def search(query: str) -> None:
 
 
 @main.command()
+@click.argument("file_path", type=click.Path(exists=False, dir_okay=False, path_type=pathlib.Path))
+def push(file_path: pathlib.Path) -> None:
+    """Push a downloaded cloud preset FILE_PATH to the connected Quad Cortex.
+
+    FILE_PATH must be a .pb file produced by `qc download`. The preset is decoded
+    from protobuf bytes and written to device slot 0 via SessionManager.
+
+    Two-command flow (D-01):
+      1. qc download <index>    — saves binary to ~/.qcai/cloud/presets/<name>.pb
+      2. qc push <path>         — sends the .pb file to the connected QC device
+
+    For .json capture files: captures require WiFi sync via the QC Downloads folder
+    (Research Critical Finding 2, Pitfall 5). Use Cortex Control instead.
+
+    Protobuf bytes are decoded BEFORE the USB session is opened — a malformed file
+    never reaches the device (T-04-12). The USB session is always closed, even on
+    write failure (T-04-13, `finally: session.close()`).
+
+    Cortex Control must be quit before connecting (USB session exclusivity).
+    """
+    # Step 1: Verify file exists (custom message — click.Path(exists=False) skips auto-check)
+    if not file_path.exists():
+        click.echo(f"File not found: {file_path}", err=True)
+        sys.exit(1)
+
+    # Step 2: Reject .json capture files (T-04-14 — no codec/session touched)
+    if file_path.suffix == ".json":
+        click.echo(
+            "Captures must be synced to the device via WiFi first — open the Downloads "
+            "folder on your Quad Cortex. The .json sidecar file cannot be pushed over USB.",
+            err=True,
+        )
+        sys.exit(1)
+
+    # Step 3: Read bytes from disk
+    raw = file_path.read_bytes()
+
+    # Step 4: Decode BEFORE connecting (T-04-12 — bad bytes never touch USB)
+    try:
+        graph = ProtobufCodec.decode_bytes(raw)
+    except Exception as exc:
+        raise_exc = CloudError(f"Could not decode preset file {file_path.name}: {exc}")
+        click.echo(str(raise_exc), err=True)
+        sys.exit(1)
+
+    # Step 5: Connect USB session
+    session = SessionManager()
+    try:
+        session.connect()
+    except DeviceConflictError as exc:
+        click.echo(str(exc), err=True)
+        sys.exit(1)
+    except DeviceNotFoundError as exc:
+        click.echo(str(exc), err=True)
+        sys.exit(1)
+    except DeviceLostError:
+        click.echo("Device disconnected — reconnect your QC and retry.", err=True)
+        sys.exit(1)
+
+    # Step 6: Write preset to device (T-04-13 — finally ensures session.close())
+    try:
+        session.write_preset(graph)
+    except DeviceLostError:
+        click.echo("Device disconnected during write — reconnect your QC and retry.", err=True)
+        sys.exit(1)
+    except Exception as exc:
+        click.echo(f"Write failed: {exc}", err=True)
+        sys.exit(1)
+    finally:
+        session.close()
+
+    # Step 7: Success confirmation
+    click.echo(f"Pushed: {file_path.name}")
+
+
+@main.command()
 @click.argument("index", type=int)
 def download(index: int) -> None:
     """Download a Cortex Cloud preset or capture by INDEX from the last search.
