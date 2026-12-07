@@ -33,8 +33,8 @@
 
 ### Cortex Cloud
 
-- [ ] **CLOUD-01**: User can search Cortex Cloud for captures and presets by keyword using Playwright browser automation
-- [ ] **CLOUD-02**: User can browse search results with preset metadata (name, author, rating, block count)
+- [x] **CLOUD-01**: User can search Cortex Cloud for captures and presets by keyword using Playwright browser automation
+- [x] **CLOUD-02**: User can browse search results with preset metadata (name, author, rating, block count)
 - [ ] **CLOUD-03**: User can download a cloud preset or capture to a local library
 - [ ] **CLOUD-04**: User can push a downloaded cloud preset directly to the Quad Cortex device in one command
 
@@ -100,8 +100,8 @@ Which phases cover which requirements. Updated during roadmap creation.
 | AIGEN-04 | Phase 3 | Complete (03-02) |
 | AIGEN-05 | Phase 3 | Complete (03-02) |
 | AIGEN-06 | Phase 3 | Complete |
-| CLOUD-01 | Phase 4 | Pending |
-| CLOUD-02 | Phase 4 | Pending |
+| CLOUD-01 | Phase 4 | Complete (04-02) |
+| CLOUD-02 | Phase 4 | Complete (04-02) |
 | CLOUD-03 | Phase 4 | Pending |
 | CLOUD-04 | Phase 4 | Pending |
 | CLI-01 | Phase 5 | Pending |

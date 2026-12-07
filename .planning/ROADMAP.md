@@ -101,7 +101,7 @@ Plans:
 - [x] 03-01-PLAN.md — Wave 0 Scaffold: ToneSpec dataclasses + schema builder, source/test stubs, errors.py additions *(no deps)*
 - [x] 03-02-PLAN.md — Wave 1 Core Generation: ToneDirector.generate() (Anthropic tool_use) + BlockPlanner.assemble() hash validation + expression pedal/stomp wiring *(blocked on 03-01)*
 - [x] 03-03-PLAN.md — Wave 2 Validation & Bank Management: validate_structure() retry loop, AIBankManager slot tracking, session.write_preset slot param *(blocked on 03-02)*
-- [ ] 03-04-PLAN.md — Wave 3 CLI Integration: `qc build` command + block summary output, integration test, hardware gate *(blocked on 03-03, autonomous: false)*
+- [x] 03-04-PLAN.md — Wave 3 CLI Integration: `qc build` command + block summary output, integration test, hardware gate *(blocked on 03-03, autonomous: false)*
 
 **Pitfalls**:
 
@@ -128,11 +128,11 @@ Plans:
 Plans:
 **Wave 0**
 
-- [ ] 04-01-PLAN.md — Wave 0 foundation: install playwright+chromium+httpx, add CloudError/SelectorDriftError, scaffold cloud_models + test stubs, MANDATORY manual DevTools investigation on cloud.neuraldsp.com *(no deps; autonomous: false — httpx legitimacy gate + DevTools checkpoint)*
+- [x] 04-01-PLAN.md — Wave 0 foundation: install playwright+chromium+httpx, add CloudError/SelectorDriftError, scaffold cloud_models + test stubs, MANDATORY manual DevTools investigation on cloud.neuraldsp.com *(no deps; autonomous: false — httpx legitimacy gate + DevTools checkpoint)*
 
 **Wave 1** *(blocked on Wave 0)*
 
-- [ ] 04-02-PLAN.md — qc search vertical slice: CloudBrowser (context manager, _ensure_authenticated with 0o600 session file, XHR-interception search), qc search CLI command *(blocked on 04-01, autonomous)*
+- [x] 04-02-PLAN.md — qc search vertical slice: CloudBrowser (context manager, _ensure_authenticated with 0o600 session file, XHR-interception search), qc search CLI command *(blocked on 04-01, autonomous)*
 
 **Wave 2** *(blocked on Wave 1)*
 

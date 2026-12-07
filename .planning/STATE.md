@@ -3,15 +3,15 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
 status: executing
-stopped_at: Completed 03-03-PLAN.md
-last_updated: "2026-12-02T10:46:42.278Z"
-last_activity: 2026-12-02 -- Phase 4 planning complete
+stopped_at: Completed 04-02-PLAN.md
+last_updated: "2026-12-07T13:32:41Z"
+last_activity: 2026-12-07 -- Phase 4 Plan 02 complete (qc search vertical slice)
 progress:
   total_phases: 5
   completed_phases: 3
   total_plans: 19
-  completed_plans: 15
-  percent: 60
+  completed_plans: 16
+  percent: 65
 ---
 
 # Project State
@@ -25,10 +25,10 @@ See: .planning/PROJECT.md (updated 2026-11-29)
 
 ## Current Position
 
-Phase: 3 of 5 (AI Generation) — COMPLETE
-Plan: All 4 plans complete (03-01 through 03-04); hardware checkpoint approved 2026-12-01
-Status: Ready to execute
-Last activity: 2026-12-02 -- Phase 4 planning complete
+Phase: 4 of 5 (Cortex Cloud) — IN PROGRESS
+Plan: 04-02 complete (qc search vertical slice); 04-03 (qc download) next
+Status: Executing Phase 4
+Last activity: 2026-12-07 -- Phase 4 Plan 02 complete (qc search vertical slice)
 
 Progress: [█████████░] 93%
 
@@ -119,6 +119,10 @@ Recent decisions affecting current work:
 - 03-03: GenerationError.last_attempt_errors contains all violations from all 3 attempts (flattened) — full error trajectory for debugging
 - 03-03: AIBankManager state_file_path stored as str; atomic write via os.replace; malformed-JSON fallback to empty state (T-03-12)
 - 03-03: write_preset slot bounds 0-255 (full QC device range) — bank restriction is AIBankManager's concern, not transport layer (T-03-11)
+- 04-02: Stars not rating in search display — CloudSearchResult.stars (int) exists; no float rating field in Cortex Cloud API; display reads "Stars: N" per item
+- 04-02: _SEARCH_RESULT_SELECTOR = "main" fallback — WAVE0 §5 did not capture data-testid for search results; 'main' HTML landmark used until Wave 1 dev run verification
+- 04-02: SelectorDriftError raised from both _ensure_authenticated (120s timeout) and search() (5s timeout) for consistent error surface to CLI
+- 04-02: Playwright context manager __enter__/__exit__ (not connect/close) — Playwright lifecycle is inherently context-managed; mirrors session.py analog
 - 02-05: CONFIRMED Archetype wire-index order (from live QC 2026-11-30):
   - cory-wong / D.I. Funk Console: [0]COMP [1]ATTACK [2]TUBE SAT [3]HIGH PASS [4]LOW PASS [5]LOWS [6]LOWS FREQ [7]MIDS [8]MIDS FREQ [9]HIGHS [10]HIGHS FREQ [11]OUTPUT
   - cory-wong / The Clean Machine: [0]BRIGHT [1]VOLUME [2]BASS [3]MIDDLE [4]TREBLE [5]OUTPUT [6]PRESENCE
@@ -142,6 +146,6 @@ None yet.
 
 ## Session Continuity
 
-Last session: 2026-11-30T17:55:00Z
-Stopped at: Completed 03-03-PLAN.md
+Last session: 2026-12-06T21:24:22.013Z
+Stopped at: context exhaustion at 76% (2026-12-06)
 Resume file: None
