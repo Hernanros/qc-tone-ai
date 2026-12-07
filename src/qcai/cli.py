@@ -32,8 +32,9 @@ from qcai.ai_banks import AIBankManager
 from qcai.artists import ArtistProfiles
 from qcai.block_planner import BlockPlanner
 from qcai.catalog import BlockCatalog
+from qcai.cloud_browser import CloudBrowser
 from qcai.codec import ProtobufCodec
-from qcai.errors import GenerationError, ValidationError, NoAvailableSlotError
+from qcai.errors import GenerationError, ValidationError, NoAvailableSlotError, CloudError, SelectorDriftError
 from qcai.models import PresetGraph
 from qcai.session import SessionManager
 from qcai.tone_director import ToneDirector
@@ -344,3 +345,44 @@ def read() -> None:
     # D-05: Full human-readable block summary (Plan 06).
     # Data goes to stdout per CLAUDE.md.
     click.echo(_format_preset(graph))
+
+
+@main.command()
+@click.argument("query")
+def search(query: str) -> None:
+    """Search Cortex Cloud for presets and captures by QUERY.
+
+    Displays 5 results by default: name, author, stars, type, and description
+    per item. Each result is numbered for use with `qc download <index>` (D-07).
+
+    First run opens a visible browser for Cortex Cloud login. Subsequent runs
+    reuse the saved session (~/.qcai/cloud_session.json).
+    """
+    try:
+        with CloudBrowser() as browser:
+            results = browser.search(query, limit=5)
+    except SelectorDriftError as exc:
+        click.echo(str(exc), err=True)
+        click.echo(
+            "Run with --help to report this; cloud_browser.py may need a selector update.",
+            err=True,
+        )
+        sys.exit(1)
+    except CloudError as exc:
+        click.echo(f"Cloud error: {exc}", err=True)
+        sys.exit(1)
+    except Exception as exc:
+        click.echo(f"Unexpected error: {exc}", err=True)
+        sys.exit(1)
+
+    if not results:
+        click.echo("No results found.")
+        sys.exit(0)
+
+    # Data goes to stdout (CLAUDE.md contract — no err=True)
+    for i, result in enumerate(results):
+        click.echo(f"[{i + 1}] {result.name}  —  {result.author}  |  {result.item_type}")
+        if result.description:
+            click.echo(f"     Stars: {result.stars}  |  {result.description}")
+        else:
+            click.echo(f"     Stars: {result.stars}")
