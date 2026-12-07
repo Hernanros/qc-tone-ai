@@ -34,6 +34,7 @@ import logging
 import pathlib
 import urllib.parse
 
+import httpx
 from playwright.sync_api import sync_playwright
 
 from qcai.cloud_models import CloudSearchResult
@@ -292,3 +293,187 @@ class CloudBrowser:
                 results.append(result)
 
         return results[:limit]
+
+    # ------------------------------------------------------------------
+    # Download
+    # ------------------------------------------------------------------
+
+    def download(self, result: CloudSearchResult) -> tuple[bytes | dict, str]:
+        """Download a preset binary or capture metadata from Cortex Cloud.
+
+        For presets: navigates to the preset detail page, intercepts the XHR
+        response that contains the binary download URL, then fetches the bytes
+        via httpx using authenticated cookies from storage_state().
+
+        For captures: navigates to the capture detail page, intercepts the XHR
+        response that contains the 64-char content hash. Returns metadata only —
+        capture binaries must be synced to the device via WiFi (Critical Finding 2).
+
+        Args:
+            result: A CloudSearchResult from a previous search() call.
+
+        Returns:
+            Tuple of (payload, item_type) where:
+              - For presets: payload is raw bytes (protobuf binary), item_type is "preset"
+              - For captures: payload is a dict with id/name/author/hash, item_type is "capture"
+
+        Raises:
+            SelectorDriftError: If the detail page selector times out (D-11).
+            CloudError: If no binary URL is found for a preset, if the httpx fetch
+                fails (non-200), or if the item_type is unknown.
+        """
+        self._ensure_authenticated()
+
+        item_type = result.item_type
+
+        if item_type == "preset":
+            return self._download_preset(result)
+        elif item_type == "neural_capture":
+            return self._download_capture(result)
+        else:
+            raise CloudError(f"Unknown item type: {item_type!r}")
+
+    def _download_preset(
+        self, result: CloudSearchResult
+    ) -> tuple[bytes, str]:
+        """Download preset binary via XHR interception + authenticated httpx fetch."""
+        binary_url: str | None = None
+
+        def _capture_binary_url(response):
+            nonlocal binary_url
+            ct = response.headers.get("content-type", "")
+            if (
+                "json" in ct
+                and response.status == 200
+                and _SEARCH_API_HOST in response.url
+            ):
+                try:
+                    data = response.json()
+                    # Try known keys for the binary download URL
+                    url = (
+                        data.get("downloadUrl")
+                        or data.get("fileUrl")
+                        or data.get("binaryUrl")
+                        or data.get("presignedUrl")
+                        or data.get("url")
+                    )
+                    if url and isinstance(url, str) and url.startswith("http"):
+                        binary_url = url
+                except Exception:
+                    pass  # Swallow parse failures — never kill the handler
+
+        self._page.on("response", _capture_binary_url)
+
+        # Navigate to preset detail page (D-11: selector timeout → SelectorDriftError)
+        # URL pattern based on WAVE0 §6 CDN structure
+        self._page.goto(f"{CLOUD_URL}/preset/{result.id}")
+        logger.debug("CloudBrowser: navigating to preset detail page, id=%r", result.id)
+
+        try:
+            self._page.wait_for_selector(_SEARCH_RESULT_SELECTOR, timeout=5000)
+        except Exception as exc:
+            raise SelectorDriftError(
+                f"Detail page selector '{_SEARCH_RESULT_SELECTOR}' not found for preset "
+                f"{result.id!r} — Neural DSP may have redeployed the frontend. "
+                "Update cloud_browser.py."
+            ) from exc
+
+        self._page.wait_for_load_state("networkidle")
+        self._page.remove_listener("response", _capture_binary_url)
+
+        if not binary_url:
+            raise CloudError(
+                f"No binary URL found for preset {result.id!r}. "
+                "The detail page XHR did not return a downloadable URL. "
+                "cloud_browser.py may need an update if the API has changed."
+            )
+
+        # Extract authenticated cookies from Playwright storage_state (T-04-11)
+        state = self._ctx.storage_state()
+        cookies = {c["name"]: c["value"] for c in state.get("cookies", [])}
+
+        logger.debug("CloudBrowser: fetching preset binary from %s", binary_url)
+        response = httpx.get(
+            binary_url,
+            cookies=cookies,
+            follow_redirects=True,
+            timeout=30.0,  # T-04-10: DoS mitigation
+        )
+
+        if response.status_code != 200:
+            raise CloudError(
+                f"Binary fetch failed for preset {result.id!r}: "
+                f"HTTP {response.status_code}"
+            )
+
+        logger.debug(
+            "CloudBrowser: downloaded %d bytes for preset %r",
+            len(response.content),
+            result.name,
+        )
+        return response.content, "preset"
+
+    def _download_capture(
+        self, result: CloudSearchResult
+    ) -> tuple[dict, str]:
+        """Download capture metadata (64-char hash) via XHR interception.
+
+        Captures require WiFi sync to the device; binary download is not
+        supported (Research Critical Finding 2). This method saves the metadata
+        only: id, name, author, and the 64-char content hash.
+        """
+        capture_hash: str | None = None
+
+        def _capture_hash_handler(response):
+            nonlocal capture_hash
+            ct = response.headers.get("content-type", "")
+            if (
+                "json" in ct
+                and response.status == 200
+                and _SEARCH_API_HOST in response.url
+            ):
+                try:
+                    data = response.json()
+                    # Look for the 64-char hex hash in the XHR response
+                    h = data.get("hash")
+                    if h and isinstance(h, str) and len(h) == 64:
+                        capture_hash = h
+                except Exception:
+                    pass
+
+        self._page.on("response", _capture_hash_handler)
+
+        # Navigate to capture detail page
+        self._page.goto(f"{CLOUD_URL}/neural-capture/{result.id}")
+        logger.debug(
+            "CloudBrowser: navigating to capture detail page, id=%r", result.id
+        )
+
+        try:
+            self._page.wait_for_selector(_SEARCH_RESULT_SELECTOR, timeout=5000)
+        except Exception as exc:
+            raise SelectorDriftError(
+                f"Detail page selector '{_SEARCH_RESULT_SELECTOR}' not found for capture "
+                f"{result.id!r} — Neural DSP may have redeployed the frontend. "
+                "Update cloud_browser.py."
+            ) from exc
+
+        self._page.wait_for_load_state("networkidle")
+        self._page.remove_listener("response", _capture_hash_handler)
+
+        if not capture_hash:
+            raise CloudError(
+                f"No content hash found for capture {result.id!r} — "
+                "capture may not be downloadable via this path."
+            )
+
+        metadata = {
+            "id": result.id,
+            "name": result.name,
+            "author": result.author,
+            "hash": capture_hash,
+        }
+        logger.debug(
+            "CloudBrowser: captured hash for %r: %s", result.name, capture_hash[:8]
+        )
+        return metadata, "capture"

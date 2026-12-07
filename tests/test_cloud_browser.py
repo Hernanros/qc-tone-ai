@@ -397,3 +397,200 @@ class TestCloudBrowserSearch:
                     browser.search("test query")
 
         mock_ensure.assert_called_once()
+
+
+# ---------------------------------------------------------------------------
+# Task 2: CloudBrowser.download() — preset binary + capture metadata
+# ---------------------------------------------------------------------------
+
+class TestCloudBrowserDownload:
+    """6 download tests from Plan 04-03 Task 2 behaviors."""
+
+    def _make_mock_pw_for_download(self, detail_responses=None):
+        """Build mock_pw/mock_page wired for download() tests.
+
+        detail_responses: list of fake XHR responses to inject when page.on("response")
+        is registered (simulating the detail-page XHR interception).
+        """
+        mock_page = MagicMock()
+        mock_ctx = MagicMock()
+        mock_browser = MagicMock()
+        mock_pw = MagicMock()
+
+        mock_pw.chromium.launch.return_value = mock_browser
+        mock_browser.new_context.return_value = mock_ctx
+        mock_ctx.new_page.return_value = mock_page
+
+        if detail_responses:
+            def fake_on(event, handler):
+                if event == "response":
+                    for resp in detail_responses:
+                        handler(resp)
+            mock_page.on.side_effect = fake_on
+
+        mock_page.wait_for_selector.return_value = MagicMock()
+        # storage_state returns cookies
+        mock_ctx.storage_state.return_value = {
+            "cookies": [{"name": "sessionToken", "value": "tok123"}]
+        }
+        return mock_pw, mock_page, mock_ctx
+
+    def test_download_preset_returns_bytes(self, tmp_path):
+        """download(preset_result) with mocked XHR + mocked httpx returns (bytes, 'preset')."""
+        binary_url = "https://cdn.neuraldsp.com/presets/abc.pb"
+        # Fake XHR response from the detail page containing the binary URL
+        fake_detail_resp = _make_fake_response(
+            "https://cloud-api.neuraldsp.com/preset/abc",
+            {"downloadUrl": binary_url, "id": "abc"},
+        )
+        mock_pw, mock_page, mock_ctx = self._make_mock_pw_for_download([fake_detail_resp])
+
+        from qcai.cloud_models import CloudSearchResult
+        result = CloudSearchResult(
+            id="abc", name="Plexi", author="user", item_type="preset"
+        )
+
+        fake_bytes = b"\x50\x42binary_data"
+        with patch("qcai.cloud_browser.sync_playwright") as mock_sync_pw, \
+             patch("qcai.cloud_browser.SESSION_PATH", tmp_path / "session.json"), \
+             patch("qcai.cloud_browser.httpx") as mock_httpx:
+            mock_sync_pw.return_value.start.return_value = mock_pw
+            mock_httpx.get.return_value.status_code = 200
+            mock_httpx.get.return_value.content = fake_bytes
+
+            with CloudBrowser() as browser:
+                browser._ensure_authenticated = MagicMock()
+                payload, item_type = browser.download(result)
+
+        assert item_type == "preset"
+        assert payload == fake_bytes
+
+    def test_download_preset_uses_auth_cookies(self, tmp_path):
+        """httpx GET is called with cookies= derived from storage_state().cookies."""
+        binary_url = "https://cdn.neuraldsp.com/presets/abc.pb"
+        fake_detail_resp = _make_fake_response(
+            "https://cloud-api.neuraldsp.com/preset/abc",
+            {"downloadUrl": binary_url, "id": "abc"},
+        )
+        mock_pw, mock_page, mock_ctx = self._make_mock_pw_for_download([fake_detail_resp])
+
+        from qcai.cloud_models import CloudSearchResult
+        result = CloudSearchResult(
+            id="abc", name="Plexi", author="user", item_type="preset"
+        )
+
+        with patch("qcai.cloud_browser.sync_playwright") as mock_sync_pw, \
+             patch("qcai.cloud_browser.SESSION_PATH", tmp_path / "session.json"), \
+             patch("qcai.cloud_browser.httpx") as mock_httpx:
+            mock_sync_pw.return_value.start.return_value = mock_pw
+            mock_httpx.get.return_value.status_code = 200
+            mock_httpx.get.return_value.content = b"bytes"
+
+            with CloudBrowser() as browser:
+                browser._ensure_authenticated = MagicMock()
+                browser.download(result)
+
+        # cookies= kwarg must be non-empty
+        call_kwargs = mock_httpx.get.call_args[1]
+        assert "cookies" in call_kwargs, "httpx.get must be called with cookies= kwarg"
+        assert call_kwargs["cookies"], "cookies= must be non-empty (auth required)"
+
+    def test_download_capture_returns_metadata(self, tmp_path):
+        """download(capture_result) returns (dict, 'capture') with id/name/author/hash; no httpx call."""
+        capture_hash = "07c6ef5ca8babde0747414da6bed66490abe412ed25962bdbd34e20cce3c224d"
+        fake_detail_resp = _make_fake_response(
+            "https://cloud-api.neuraldsp.com/neural-capture/xyz",
+            {"hash": capture_hash, "id": "xyz", "name": "My Cap", "authorUsername": "user"},
+        )
+        mock_pw, mock_page, mock_ctx = self._make_mock_pw_for_download([fake_detail_resp])
+
+        from qcai.cloud_models import CloudSearchResult
+        result = CloudSearchResult(
+            id="xyz", name="My Cap", author="user", item_type="neural_capture"
+        )
+
+        with patch("qcai.cloud_browser.sync_playwright") as mock_sync_pw, \
+             patch("qcai.cloud_browser.SESSION_PATH", tmp_path / "session.json"), \
+             patch("qcai.cloud_browser.httpx") as mock_httpx:
+            mock_sync_pw.return_value.start.return_value = mock_pw
+
+            with CloudBrowser() as browser:
+                browser._ensure_authenticated = MagicMock()
+                payload, item_type = browser.download(result)
+
+        assert item_type == "capture"
+        assert isinstance(payload, dict)
+        assert payload["id"] == "xyz"
+        assert payload["name"] == "My Cap"
+        assert len(payload["hash"]) == 64
+        # No httpx call for captures
+        mock_httpx.get.assert_not_called()
+
+    def test_download_selector_drift_raises(self, tmp_path):
+        """When wait_for_selector times out on the detail page, raises SelectorDriftError."""
+        mock_pw, mock_page, mock_ctx = self._make_mock_pw_for_download()
+        # Make wait_for_selector fail
+        mock_page.wait_for_selector.side_effect = Exception("Timeout 5000ms exceeded")
+
+        from qcai.cloud_models import CloudSearchResult
+        result = CloudSearchResult(
+            id="abc", name="Plexi", author="user", item_type="preset"
+        )
+
+        with patch("qcai.cloud_browser.sync_playwright") as mock_sync_pw, \
+             patch("qcai.cloud_browser.SESSION_PATH", tmp_path / "session.json"):
+            mock_sync_pw.return_value.start.return_value = mock_pw
+
+            with CloudBrowser() as browser:
+                browser._ensure_authenticated = MagicMock()
+                with pytest.raises(SelectorDriftError):
+                    browser.download(result)
+
+    def test_download_missing_binary_url_raises_cloud_error(self, tmp_path):
+        """When detail XHR completes but no binary URL found, raises CloudError (D-11)."""
+        # Fake detail response with NO downloadUrl field
+        fake_detail_resp = _make_fake_response(
+            "https://cloud-api.neuraldsp.com/preset/abc",
+            {"id": "abc", "name": "Plexi"},  # No downloadUrl
+        )
+        mock_pw, mock_page, mock_ctx = self._make_mock_pw_for_download([fake_detail_resp])
+
+        from qcai.cloud_models import CloudSearchResult
+        result = CloudSearchResult(
+            id="abc", name="Plexi", author="user", item_type="preset"
+        )
+
+        with patch("qcai.cloud_browser.sync_playwright") as mock_sync_pw, \
+             patch("qcai.cloud_browser.SESSION_PATH", tmp_path / "session.json"):
+            mock_sync_pw.return_value.start.return_value = mock_pw
+
+            with CloudBrowser() as browser:
+                browser._ensure_authenticated = MagicMock()
+                with pytest.raises(CloudError, match="No binary URL found"):
+                    browser.download(result)
+
+    def test_download_malformed_binary_raises_cloud_error(self, tmp_path):
+        """When httpx returns non-200 status, raises CloudError with status code in message."""
+        binary_url = "https://cdn.neuraldsp.com/presets/abc.pb"
+        fake_detail_resp = _make_fake_response(
+            "https://cloud-api.neuraldsp.com/preset/abc",
+            {"downloadUrl": binary_url, "id": "abc"},
+        )
+        mock_pw, mock_page, mock_ctx = self._make_mock_pw_for_download([fake_detail_resp])
+
+        from qcai.cloud_models import CloudSearchResult
+        result = CloudSearchResult(
+            id="abc", name="Plexi", author="user", item_type="preset"
+        )
+
+        with patch("qcai.cloud_browser.sync_playwright") as mock_sync_pw, \
+             patch("qcai.cloud_browser.SESSION_PATH", tmp_path / "session.json"), \
+             patch("qcai.cloud_browser.httpx") as mock_httpx:
+            mock_sync_pw.return_value.start.return_value = mock_pw
+            mock_httpx.get.return_value.status_code = 403
+            mock_httpx.get.return_value.content = b""
+
+            with CloudBrowser() as browser:
+                browser._ensure_authenticated = MagicMock()
+                with pytest.raises(CloudError, match="403"):
+                    browser.download(result)
