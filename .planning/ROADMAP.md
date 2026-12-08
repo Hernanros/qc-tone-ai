@@ -161,11 +161,11 @@ Plans:
 
 **Wave 1**
 
-- [ ] 05-01-PLAN.md — qc build end-to-end: read_live_grid fix, Rich progress, SIGINT-safe build lifecycle (CLI-01, CLI-05)
+- [x] 05-01-PLAN.md — qc build end-to-end: read_live_grid fix, Rich progress, SIGINT-safe build lifecycle (CLI-01, CLI-05)
 
 **Wave 2** *(blocked on Wave 1 completion)*
 
-- [ ] 05-02-PLAN.md — SIGINT-safe read/push, Ctrl+C for search/download, search display test (CLI-02..05)
+- [x] 05-02-PLAN.md — SIGINT-safe read/push, Ctrl+C for search/download, search display test (CLI-02..05)
 
 **Wave 3** *(blocked on Wave 2 completion)*
 
@@ -182,4 +182,4 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5
 | 2. Knowledge Base | 5/5 | Complete ✓ | 2026-11-30 — 633-block catalog seeded from live QC; Archetype blocks confirmed; wire-index order documented; 119 offline + 3 HW tests green |
 | 3. AI Generation | 3/4 | In Progress|  |
 | 4. Cortex Cloud | 3/4 | In Progress | - |
-| 5. CLI & Integration | 0/TBD | Not started | - |
+| 5. CLI & Integration | 2/3 | In Progress|  |
