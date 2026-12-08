@@ -507,6 +507,21 @@ class SessionManager:
         )
         return reply.preset
 
+    def read_live_grid(self):
+        """Read the current grid content without side effects.
+
+        Alias for read_current_preset(). Used by write_preset() to check
+        whether the target slot is occupied before writing.
+
+        Returns:
+            Preset_pb2.BinaryPreset instance containing the current preset.
+
+        Raises:
+            TimeoutError: If the device does not respond within 15 seconds.
+            DeviceLostError: If the device is disconnected during the read.
+        """
+        return self.read_current_preset()
+
     def navigate_to_slot(self, slot: int, setlist_path: str = MY_PRESETS_PATH) -> None:
         """Load a preset slot into the grid (recall).
 
