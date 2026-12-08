@@ -381,9 +381,22 @@ class CloudBrowser:
                 "Update cloud_browser.py."
             ) from exc
 
+        # Wait for React to finish rendering the Download/Downloaded button.
+        self._page.wait_for_load_state("networkidle")
+
         # Click the Download button — fires POST to downloaded_products/{id}.
-        btn = self._page.get_by_role("button", name="Download")
-        if btn.count() == 0:
+        # If already queued, the button reads "Downloaded" (past tense) — treat as success.
+        # exact=True required: Playwright substring-matches by default, so "Download"
+        # matches "Downloaded". We need to distinguish the two states.
+        btn_download = self._page.get_by_role("button", name="Download", exact=True)
+        btn_downloaded = self._page.get_by_role("button", name="Downloaded", exact=True)
+
+        if btn_downloaded.count() > 0:
+            # Already in cloud download queue — no POST needed.
+            logger.debug("CloudBrowser: preset %r already queued for cloud WiFi sync", result.name)
+            return None, "preset_queued"
+
+        if btn_download.count() == 0:
             raise CloudError(
                 f"Download button not found on detail page for preset {result.id!r}. "
                 "cloud_browser.py may need a selector update (D-11)."
@@ -394,7 +407,7 @@ class CloudBrowser:
                 lambda r: "downloaded_products" in r.url,
                 timeout=10_000,
             ) as _post_resp:
-                btn.click()
+                btn_download.click()
                 logger.debug("CloudBrowser: clicked Download for preset %r", result.name)
             _post_resp.value  # raises TimeoutError if POST never fires
         except Exception as exc:
