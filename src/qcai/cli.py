@@ -418,15 +418,23 @@ def search(query: str) -> None:
 
 @main.command()
 @click.argument("file_path", type=click.Path(exists=False, dir_okay=False, path_type=pathlib.Path))
-def push(file_path: pathlib.Path) -> None:
-    """Push a downloaded cloud preset FILE_PATH to the connected Quad Cortex.
+@click.option(
+    "--slot",
+    "slot",
+    required=True,
+    type=click.IntRange(0, 255),
+    help="Device slot to write to (0-255). No default — always specify explicitly.",
+)
+def push(file_path: pathlib.Path, slot: int) -> None:
+    """Push a .pb preset FILE_PATH to the connected Quad Cortex at --slot N.
 
-    FILE_PATH must be a .pb file produced by `qc download`. The preset is decoded
-    from protobuf bytes and written to device slot 0 via SessionManager.
+    --slot is required — there is no default. Slots 0-255 map to Banks A-H
+    (8 presets per bank). Banks G and H (slots 160-255) are reserved for
+    AI-generated presets by convention; choose a slot that is free on your device.
 
     Two-command flow (D-01):
       1. qc download <index>    — saves binary to ~/.qcai/cloud/presets/<name>.pb
-      2. qc push <path>         — sends the .pb file to the connected QC device
+      2. qc push <path> --slot N — sends the .pb file to the connected QC device
 
     For .json capture files: captures require WiFi sync via the QC Downloads folder
     (Research Critical Finding 2, Pitfall 5). Use Cortex Control instead.
@@ -478,7 +486,7 @@ def push(file_path: pathlib.Path) -> None:
 
     # Step 6: Write preset to device (T-04-13 — finally ensures session.close())
     try:
-        session.write_preset(graph)
+        session.write_preset(graph, slot=slot)
     except DeviceLostError:
         click.echo("Device disconnected during write — reconnect your QC and retry.", err=True)
         sys.exit(1)
@@ -489,7 +497,9 @@ def push(file_path: pathlib.Path) -> None:
         session.close()
 
     # Step 7: Success confirmation
-    click.echo(f"Pushed: {file_path.name}")
+    bank_num = (slot // 8) + 1
+    preset_letter = chr(65 + slot % 8)
+    click.echo(f"Pushed: {file_path.name} → slot {slot} (Bank {bank_num}{preset_letter})")
 
 
 @main.command()

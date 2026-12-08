@@ -81,7 +81,7 @@ def test_push_preset_roundtrip(valid_pb_file: pathlib.Path, fake_graph: PresetGr
         mock_session = MagicMock()
         mock_session_cls.return_value = mock_session
 
-        result = runner.invoke(main, ["push", str(valid_pb_file)])
+        result = runner.invoke(main, ["push", str(valid_pb_file), "--slot", "160"])
 
     assert result.exit_code == 0, (
         f"Expected exit 0, got {result.exit_code}.\nOutput: {result.output!r}"
@@ -92,15 +92,15 @@ def test_push_preset_roundtrip(valid_pb_file: pathlib.Path, fake_graph: PresetGr
     expected_bytes = valid_pb_file.read_bytes()
     mock_codec_cls.decode_bytes.assert_called_once_with(expected_bytes)
 
-    # Verify call order: connect → write_preset(graph) → close
+    # Verify call order: connect → write_preset(graph, slot=160) → close
     assert mock_session.connect.call_count == 1
-    mock_session.write_preset.assert_called_once_with(fake_graph)
+    mock_session.write_preset.assert_called_once_with(fake_graph, slot=160)
     assert mock_session.close.call_count == 1
 
     # connect must be called after decode_bytes (enforced by test_push_malformed_bytes below)
     # Verify connect came before write_preset
     assert mock_session.mock_calls[0] == call.connect()
-    assert mock_session.mock_calls[1] == call.write_preset(fake_graph)
+    assert mock_session.mock_calls[1] == call.write_preset(fake_graph, slot=160)
 
 
 # ---------------------------------------------------------------------------
@@ -116,7 +116,7 @@ def test_push_rejects_capture_json(captures_json_file: pathlib.Path) -> None:
     runner = CliRunner()
 
     with patch("qcai.cli.SessionManager") as mock_session_cls:
-        result = runner.invoke(main, ["push", str(captures_json_file)])
+        result = runner.invoke(main, ["push", str(captures_json_file), "--slot", "160"])
 
     assert result.exit_code != 0, (
         f"Expected non-zero exit, got 0.\nOutput: {result.output!r}"
@@ -150,7 +150,7 @@ def test_push_malformed_bytes_raises_cloud_error(malformed_pb_file: pathlib.Path
         # Simulate decode failure
         mock_codec_cls.decode_bytes.side_effect = ValueError("bad protobuf bytes")
 
-        result = runner.invoke(main, ["push", str(malformed_pb_file)])
+        result = runner.invoke(main, ["push", str(malformed_pb_file), "--slot", "160"])
 
     assert result.exit_code == 1, (
         f"Expected exit 1, got {result.exit_code}.\nOutput: {result.output!r}"
@@ -178,7 +178,7 @@ def test_push_file_missing_exits_cleanly() -> None:
     runner = CliRunner()
 
     with patch("qcai.cli.SessionManager") as mock_session_cls:
-        result = runner.invoke(main, ["push", "/tmp/nonexistent_qc_test_file.pb"])
+        result = runner.invoke(main, ["push", "/tmp/nonexistent_qc_test_file.pb", "--slot", "160"])
 
     assert result.exit_code == 1, (
         f"Expected exit 1, got {result.exit_code}.\nOutput: {result.output!r}"
@@ -212,7 +212,7 @@ def test_push_device_conflict_surfaces_message(
             "Quit Cortex Control first"
         )
 
-        result = runner.invoke(main, ["push", str(valid_pb_file)])
+        result = runner.invoke(main, ["push", str(valid_pb_file), "--slot", "160"])
 
     assert result.exit_code == 1, (
         f"Expected exit 1, got {result.exit_code}.\nOutput: {result.output!r}"
