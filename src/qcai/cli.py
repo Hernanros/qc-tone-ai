@@ -508,18 +508,20 @@ def push(file_path: pathlib.Path, slot: int) -> None:
 @main.command()
 @click.argument("index", type=int)
 def download(index: int) -> None:
-    """Download a Cortex Cloud preset or capture by INDEX from the last search.
+    """Queue a Cortex Cloud preset or capture for sync by INDEX from the last search.
 
     INDEX is the result number displayed by `qc search` (1-based).
-    After download, the file path is printed and a `qc push` hint is shown (D-08).
 
-    For presets: saves binary to ~/.qcai/cloud/presets/<name>.pb.
+    For presets: clicks Download on the detail page, queuing the preset in your
+    Cortex Cloud account. Connect your QC to WiFi — it will sync automatically.
+    No local file is saved (Cortex Cloud has no binary download URL).
+
     For captures: saves metadata JSON to ~/.qcai/cloud/captures/<name>.json
-    (captures require WiFi sync to device; see Research Critical Finding 2).
+    (captures also require WiFi sync to device; see Research Critical Finding 2).
 
-    Two-command flow (D-06):
+    Two-command flow:
       1. qc search "query"      — browse results numbered 1..N
-      2. qc download <index>    — fetch the chosen result
+      2. qc download <index>    — queue the chosen result for WiFi sync
     """
     # Step 1: Load last search
     if not _LAST_SEARCH_FILE.exists():
@@ -573,21 +575,21 @@ def download(index: int) -> None:
         click.echo(f"Unexpected error during download: {exc}", err=True)
         sys.exit(1)
 
-    # Step 5: Save to local library
-    library = CloudLibrary()
-    if item_type == "preset":
-        dest = library.save_preset(stored_result.name, payload)
-    else:
-        dest = library.save_capture_meta(stored_result.name, payload)
+    # Step 5: Save or confirm WiFi queue
+    if item_type == "preset_queued":
+        # Cloud presets have no binary download URL — the Download button queues
+        # them in the cloud account; the QC device syncs via WiFi automatically.
+        click.echo(f"Queued: '{stored_result.name}' added to your Cortex Cloud downloads.")
+        click.echo("Connect your QC to WiFi — it will sync automatically.")
+        return
 
-    # Step 6: D-08 — confirm save path and print push hint
+    library = CloudLibrary()
+    dest = library.save_capture_meta(stored_result.name, payload)
+
+    # Step 6: D-08 — confirm save path
     click.echo(f"Saved: {dest}")
-    if item_type == "preset":
-        escaped = str(dest).replace(" ", "\\ ")
-        click.echo(f"Push with: qc push {escaped}")
-    else:
-        # Captures: WiFi sync required (Research Critical Finding 2, Pitfall 5)
-        click.echo(
-            f"Capture saved — captures must be synced to device via WiFi "
-            f"(open Downloads on QC). Hash: {payload['hash']}"
-        )
+    # Captures: WiFi sync required (Research Critical Finding 2, Pitfall 5)
+    click.echo(
+        f"Capture saved — sync to device via WiFi (open Downloads on QC). "
+        f"Hash: {payload['hash']}"
+    )

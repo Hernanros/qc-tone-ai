@@ -314,12 +314,16 @@ class CloudBrowser:
     # Download
     # ------------------------------------------------------------------
 
-    def download(self, result: CloudSearchResult) -> tuple[bytes | dict, str]:
-        """Download a preset binary or capture metadata from Cortex Cloud.
+    def download(self, result: CloudSearchResult) -> tuple[None | dict, str]:
+        """Queue a cloud preset for WiFi sync, or fetch capture metadata.
 
-        For presets: navigates to the preset detail page, intercepts the XHR
-        response that contains the binary download URL, then fetches the bytes
-        via httpx using authenticated cookies from storage_state().
+        Cortex Cloud does not expose a binary download URL for presets. The
+        only supported flow is: click Download on the web → the item is queued
+        in the cloud account → the QC device syncs it via WiFi automatically.
+
+        For presets: navigates to the detail page, clicks the Download button
+        (POST to api/v1/user/downloaded_products/{id}), and returns
+        (None, "preset_queued") to signal that WiFi sync was triggered.
 
         For captures: navigates to the capture detail page, intercepts the XHR
         response that contains the 64-char content hash. Returns metadata only —
@@ -330,13 +334,12 @@ class CloudBrowser:
 
         Returns:
             Tuple of (payload, item_type) where:
-              - For presets: payload is raw bytes (protobuf binary), item_type is "preset"
+              - For presets: payload is None, item_type is "preset_queued"
               - For captures: payload is a dict with id/name/author/hash, item_type is "capture"
 
         Raises:
             SelectorDriftError: If the detail page selector times out (D-11).
-            CloudError: If no binary URL is found for a preset, if the httpx fetch
-                fails (non-200), or if the item_type is unknown.
+            CloudError: If the item_type is unknown or the Download button is not found.
         """
         self._ensure_authenticated()
 
@@ -351,85 +354,57 @@ class CloudBrowser:
 
     def _download_preset(
         self, result: CloudSearchResult
-    ) -> tuple[bytes, str]:
-        """Download preset binary via XHR interception + authenticated httpx fetch."""
-        binary_url: str | None = None
+    ) -> tuple[None, str]:
+        """Queue a preset for cloud WiFi sync by clicking Download on the detail page.
 
-        def _capture_binary_url(response):
-            nonlocal binary_url
-            ct = response.headers.get("content-type", "")
-            if (
-                "json" in ct
-                and response.status == 200
-                and _SEARCH_API_HOST in response.url
-            ):
-                try:
-                    data = response.json()
-                    # Try known keys for the binary download URL
-                    url = (
-                        data.get("downloadUrl")
-                        or data.get("fileUrl")
-                        or data.get("binaryUrl")
-                        or data.get("presignedUrl")
-                        or data.get("url")
-                    )
-                    if url and isinstance(url, str) and url.startswith("http"):
-                        binary_url = url
-                except Exception:
-                    pass  # Swallow parse failures — never kill the handler
+        Cortex Cloud has no binary download URL (Critical Finding 3, verified
+        2026-12-08): clicking Download POSTs to api/v1/user/downloaded_products/{id}
+        which queues the preset in the cloud account; the QC device syncs it via WiFi.
 
-        self._page.on("response", _capture_binary_url)
+        Returns (None, "preset_queued") — no local file is saved.
+        """
+        _DETAIL_URL = f"https://cloud.neuraldsp.com/cloud/discover/preset/view/{result.id}"
+        _PRODUCTS_API = f"/api/v1/products/{result.id}"
 
-        # Navigate to preset detail page; use expect_response (same SPA race fix
-        # as search()) to block until cloud-api.neuraldsp.com responds.
+        # Navigate to the correct detail page; wait for product metadata XHR.
         try:
             with self._page.expect_response(
-                lambda r: _SEARCH_API_HOST in r.url and r.status == 200,
+                lambda r: _PRODUCTS_API in r.url and r.status == 200,
                 timeout=10_000,
             ) as _resp:
-                self._page.goto(f"{CLOUD_URL}/preset/{result.id}")
+                self._page.goto(_DETAIL_URL)
                 logger.debug("CloudBrowser: navigating to preset detail page, id=%r", result.id)
             _resp.value
         except Exception as exc:
-            self._page.remove_listener("response", _capture_binary_url)
             raise SelectorDriftError(
-                f"No detail-page API response for preset {result.id!r} within 10 s. "
+                f"No product-detail API response for preset {result.id!r} within 10 s. "
                 "Update cloud_browser.py."
             ) from exc
 
-        self._page.remove_listener("response", _capture_binary_url)
-
-        if not binary_url:
+        # Click the Download button — fires POST to downloaded_products/{id}.
+        btn = self._page.get_by_role("button", name="Download")
+        if btn.count() == 0:
             raise CloudError(
-                f"No binary URL found for preset {result.id!r}. "
-                "The detail page XHR did not return a downloadable URL. "
-                "cloud_browser.py may need an update if the API has changed."
+                f"Download button not found on detail page for preset {result.id!r}. "
+                "cloud_browser.py may need a selector update (D-11)."
             )
 
-        # Extract authenticated cookies from Playwright storage_state (T-04-11)
-        state = self._ctx.storage_state()
-        cookies = {c["name"]: c["value"] for c in state.get("cookies", [])}
+        try:
+            with self._page.expect_response(
+                lambda r: "downloaded_products" in r.url,
+                timeout=10_000,
+            ) as _post_resp:
+                btn.click()
+                logger.debug("CloudBrowser: clicked Download for preset %r", result.name)
+            _post_resp.value  # raises TimeoutError if POST never fires
+        except Exception as exc:
+            raise SelectorDriftError(
+                f"Download POST did not fire for preset {result.id!r} within 10 s. "
+                "Update cloud_browser.py."
+            ) from exc
 
-        logger.debug("CloudBrowser: fetching preset binary from %s", binary_url)
-        response = httpx.get(
-            binary_url,
-            cookies=cookies,
-            follow_redirects=True,
-            timeout=30.0,  # T-04-10: DoS mitigation
-        )
-
-        if response.status_code != 200:
-            raise CloudError(
-                f"Binary fetch failed for preset {result.id!r}: "
-                f"HTTP {response.status_code}"
-            )
-
-        logger.debug(
-            "CloudBrowser: downloaded %d bytes for preset %r",
-            len(response.content),
-            result.name,
-        )
-        return response.content, "preset"
+        logger.debug("CloudBrowser: preset %r queued for cloud WiFi sync", result.name)
+        return None, "preset_queued"
 
     def _download_capture(
         self, result: CloudSearchResult
