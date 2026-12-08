@@ -156,7 +156,20 @@ Plans:
   4. `qc read` dumps the currently loaded device preset to stdout
   5. Pressing Ctrl+C at any point during any command releases the USB session cleanly — the device is never left in a wedged state
 
-**Plans**: TBD
+**Plans**: 3 plans
+Plans:
+
+**Wave 1**
+
+- [ ] 05-01-PLAN.md — qc build end-to-end: read_live_grid fix, Rich progress, SIGINT-safe build lifecycle (CLI-01, CLI-05)
+
+**Wave 2** *(blocked on Wave 1 completion)*
+
+- [ ] 05-02-PLAN.md — SIGINT-safe read/push, Ctrl+C for search/download, search display test (CLI-02..05)
+
+**Wave 3** *(blocked on Wave 2 completion)*
+
+- [ ] 05-03-PLAN.md — Hardware gate: real-SIGINT subprocess tests + live-device human verification (CLI-01..05)
 
 ## Progress
 
