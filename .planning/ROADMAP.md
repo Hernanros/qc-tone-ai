@@ -16,7 +16,7 @@ Decimal phases appear between their surrounding integers in numeric order.
 - [x] **Phase 1: Protocol Foundation** - Establish and maintain an exclusive USB-HID session; round-trip a preset off the device and back unchanged
 - [x] **Phase 2: Knowledge Base** - Seed the SQLite block catalog from a live device; register all four Archetype plugins as first-class block types
 - [ ] **Phase 3: AI Generation** - Translate natural language descriptions into validated, pushable QC presets
-- [ ] **Phase 4: Cortex Cloud** - Search, browse, and download presets and captures from Cortex Cloud via browser automation
+- [x] **Phase 4: Cortex Cloud** - Search, browse, and download presets and captures from Cortex Cloud via browser automation
 - [ ] **Phase 5: CLI & Integration** - Expose all capabilities through a consistent CLI; wire graceful teardown; harden the end-to-end flow
 
 ## Phase Details
@@ -140,7 +140,7 @@ Plans:
 
 **Wave 3** *(blocked on Wave 2)*
 
-- [ ] 04-04-PLAN.md — qc push vertical slice: cli.push dispatches by file extension (.pb → ProtobufCodec.decode_bytes → SessionManager.write_preset; .json → reject with WiFi-sync hint), end-to-end hardware gate *(blocked on 04-03, autonomous: false — hardware checkpoint)*
+- [x] 04-04-PLAN.md — qc push vertical slice: cli.push dispatches by file extension (.pb → ProtobufCodec.decode_bytes → SessionManager.write_preset; .json → reject with WiFi-sync hint), end-to-end hardware gate *(blocked on 04-03, autonomous: false — hardware checkpoint)*
 
 ### Phase 5: CLI & Integration
 

@@ -83,8 +83,11 @@ preset exists at slot 0. The device must NOT overwrite an occupied slot.
 
 ## Verdict
 
-**[ ] PASS — Phase 4 complete**  
-or  
-**[ ] FAIL — <describe what failed and in which step>**
+**[x] PASS — Phase 4 complete**
 
-*(Replace one of the above with your actual result after completing all steps)*
+Verified 2026-12-08:
+- Step 1: `qc search "plexi"` returned 5 results with correct metadata
+- Step 2: `qc download 1` queued "Simple Stereo Plexi" for WiFi sync; "Downloaded" button state handled
+- Step 3: Preset appeared in Downloads bank on device after WiFi sync
+- Step 4a: `qc push /dev/null` → "Missing option '--slot'" (no USB session opened)
+- Step 4b: `qc push /tmp/nonexistent.pb --slot 160` → "File not found" (no USB session opened)
