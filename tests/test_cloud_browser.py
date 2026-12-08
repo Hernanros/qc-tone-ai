@@ -317,23 +317,27 @@ class TestCloudBrowserSearch:
             )
 
     def test_search_selector_drift(self, tmp_path):
-        """SelectorDriftError is raised when wait_for_selector times out in search()."""
+        """SelectorDriftError is raised when expect_response times out in search()."""
         mock_pw, mock_page = _make_mock_pw_context()
+
+        # Make expect_response's context manager raise a timeout on .value access
+        mock_resp_ctx = MagicMock()
+        mock_resp_ctx.__enter__ = MagicMock(return_value=mock_resp_ctx)
+        mock_resp_ctx.__exit__ = MagicMock(return_value=False)
+        type(mock_resp_ctx).value = property(
+            lambda self: (_ for _ in ()).throw(Exception("Timeout 10000ms exceeded"))
+        )
+        mock_page.expect_response.return_value = mock_resp_ctx
 
         with patch("qcai.cloud_browser.sync_playwright") as mock_sync_pw, \
              patch("qcai.cloud_browser.SESSION_PATH", tmp_path / "session.json"):
             mock_sync_pw.return_value.start.return_value = mock_pw
             with CloudBrowser() as browser:
-                # Bypass auth (which also calls wait_for_selector successfully)
                 browser._ensure_authenticated = MagicMock()
-                # Make the search wait_for_selector fail
-                mock_page.wait_for_selector.side_effect = Exception(
-                    "Timeout 5000ms exceeded"
-                )
                 with pytest.raises(SelectorDriftError) as exc_info:
                     browser.search("anything")
 
-        assert "not found" in str(exc_info.value)
+        assert "10 s" in str(exc_info.value)
 
     def test_search_url_encodes_query(self, tmp_path):
         """CloudBrowser.search() percent-encodes the query before passing to page.goto (T-04-02)."""
@@ -527,10 +531,16 @@ class TestCloudBrowserDownload:
         mock_httpx.get.assert_not_called()
 
     def test_download_selector_drift_raises(self, tmp_path):
-        """When wait_for_selector times out on the detail page, raises SelectorDriftError."""
+        """When expect_response times out on the detail page, raises SelectorDriftError."""
         mock_pw, mock_page, mock_ctx = self._make_mock_pw_for_download()
-        # Make wait_for_selector fail
-        mock_page.wait_for_selector.side_effect = Exception("Timeout 5000ms exceeded")
+        # Make expect_response timeout by raising on .value access
+        mock_resp_ctx = MagicMock()
+        mock_resp_ctx.__enter__ = MagicMock(return_value=mock_resp_ctx)
+        mock_resp_ctx.__exit__ = MagicMock(return_value=False)
+        type(mock_resp_ctx).value = property(
+            lambda self: (_ for _ in ()).throw(Exception("Timeout 10000ms exceeded"))
+        )
+        mock_page.expect_response.return_value = mock_resp_ctx
 
         from qcai.cloud_models import CloudSearchResult
         result = CloudSearchResult(

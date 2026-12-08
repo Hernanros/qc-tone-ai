@@ -208,27 +208,36 @@ class CloudBrowser:
                     # Swallow parse failures — never kill the handler (T-04-06)
                     pass
 
-        self._page.on("response", _handle_response)
-
-        # T-04-02: URL-encode the user query before interpolating into page.goto
         encoded = urllib.parse.quote_plus(query)
-        self._page.goto(f"{CLOUD_URL}/search?q={encoded}")
-        logger.debug("CloudBrowser: navigated to search page, query=%r", query)
+        search_url = f"{CLOUD_URL}/search?q={encoded}"
 
-        # Wait for the page to show results (T-04-04: timeout → SelectorDriftError)
+        # Register handler before expect_response so we capture every matching
+        # response, not just the first one (future: pagination, captures + presets).
+        self._page.on("response", _handle_response)
         try:
-            self._page.wait_for_selector(_SEARCH_RESULT_SELECTOR, timeout=5000)
+            # expect_response BEFORE goto: Cortex Cloud is a React SPA; goto()
+            # returns on the browser "load" event, which fires before the React
+            # useEffect that triggers the XHR to cloud-api.neuraldsp.com.
+            # networkidle can therefore settle BEFORE the XHR starts.
+            # Wrapping in expect_response guarantees we block until the first
+            # matching response arrives, regardless of when the SPA fires it.
+            with self._page.expect_response(
+                lambda r: _SEARCH_API_HOST in r.url and r.status == 200,
+                timeout=10_000,
+            ) as _resp_info:
+                self._page.goto(search_url)
+                logger.debug("CloudBrowser: navigated to search page, query=%r", query)
+            _resp_info.value  # blocks here until the XHR response arrives
         except Exception as exc:
+            self._page.remove_listener("response", _handle_response)
             raise SelectorDriftError(
-                f"Search result selector '{_SEARCH_RESULT_SELECTOR}' not found — "
-                "Neural DSP may have redeployed the frontend. Update cloud_browser.py."
+                f"No search API response from {_SEARCH_API_HOST!r} for query "
+                f"{query!r} within 10 s — cloud-api.neuraldsp.com did not respond. "
+                "Check your session or update cloud_browser.py."
             ) from exc
 
-        self._page.wait_for_load_state("networkidle")
         self._page.remove_listener("response", _handle_response)
-        logger.debug(
-            "CloudBrowser: captured %d XHR responses", len(captured)
-        )
+        logger.debug("CloudBrowser: captured %d XHR responses", len(captured))
         return self._parse_search_responses(captured, limit)
 
     # ------------------------------------------------------------------
@@ -364,21 +373,23 @@ class CloudBrowser:
 
         self._page.on("response", _capture_binary_url)
 
-        # Navigate to preset detail page (D-11: selector timeout → SelectorDriftError)
-        # URL pattern based on WAVE0 §6 CDN structure
-        self._page.goto(f"{CLOUD_URL}/preset/{result.id}")
-        logger.debug("CloudBrowser: navigating to preset detail page, id=%r", result.id)
-
+        # Navigate to preset detail page; use expect_response (same SPA race fix
+        # as search()) to block until cloud-api.neuraldsp.com responds.
         try:
-            self._page.wait_for_selector(_SEARCH_RESULT_SELECTOR, timeout=5000)
+            with self._page.expect_response(
+                lambda r: _SEARCH_API_HOST in r.url and r.status == 200,
+                timeout=10_000,
+            ) as _resp:
+                self._page.goto(f"{CLOUD_URL}/preset/{result.id}")
+                logger.debug("CloudBrowser: navigating to preset detail page, id=%r", result.id)
+            _resp.value
         except Exception as exc:
+            self._page.remove_listener("response", _capture_binary_url)
             raise SelectorDriftError(
-                f"Detail page selector '{_SEARCH_RESULT_SELECTOR}' not found for preset "
-                f"{result.id!r} — Neural DSP may have redeployed the frontend. "
+                f"No detail-page API response for preset {result.id!r} within 10 s. "
                 "Update cloud_browser.py."
             ) from exc
 
-        self._page.wait_for_load_state("networkidle")
         self._page.remove_listener("response", _capture_binary_url)
 
         if not binary_url:
@@ -443,22 +454,22 @@ class CloudBrowser:
 
         self._page.on("response", _capture_hash_handler)
 
-        # Navigate to capture detail page
-        self._page.goto(f"{CLOUD_URL}/neural-capture/{result.id}")
-        logger.debug(
-            "CloudBrowser: navigating to capture detail page, id=%r", result.id
-        )
-
+        # Navigate to capture detail page; same SPA race fix as search().
         try:
-            self._page.wait_for_selector(_SEARCH_RESULT_SELECTOR, timeout=5000)
+            with self._page.expect_response(
+                lambda r: _SEARCH_API_HOST in r.url and r.status == 200,
+                timeout=10_000,
+            ) as _resp:
+                self._page.goto(f"{CLOUD_URL}/neural-capture/{result.id}")
+                logger.debug("CloudBrowser: navigating to capture detail page, id=%r", result.id)
+            _resp.value
         except Exception as exc:
+            self._page.remove_listener("response", _capture_hash_handler)
             raise SelectorDriftError(
-                f"Detail page selector '{_SEARCH_RESULT_SELECTOR}' not found for capture "
-                f"{result.id!r} — Neural DSP may have redeployed the frontend. "
+                f"No detail-page API response for capture {result.id!r} within 10 s. "
                 "Update cloud_browser.py."
             ) from exc
 
-        self._page.wait_for_load_state("networkidle")
         self._page.remove_listener("response", _capture_hash_handler)
 
         if not capture_hash:
