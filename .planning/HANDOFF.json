@@ -1,0 +1,52 @@
+{
+  "version": "1.0",
+  "timestamp": "2026-12-08T13:45:14Z",
+  "phase": "5",
+  "phase_name": "CLI & Integration",
+  "phase_dir": ".planning/phases/05-cli-integration",
+  "plan": null,
+  "task": null,
+  "total_tasks": null,
+  "status": "paused",
+  "completed_tasks": [
+    {"id": 1, "name": "Phase 1: Protocol Foundation", "status": "done"},
+    {"id": 2, "name": "Phase 2: Knowledge Base", "status": "done"},
+    {"id": 3, "name": "Phase 3: AI Generation", "status": "done"},
+    {"id": 4, "name": "Phase 4: Cortex Cloud", "status": "done", "commit": "ed7789c"}
+  ],
+  "remaining_tasks": [
+    {"id": 5, "name": "Phase 5: CLI & Integration", "status": "not_started"}
+  ],
+  "blockers": [],
+  "human_actions_pending": [],
+  "decisions": [
+    {
+      "decision": "qc push requires explicit --slot N; no default",
+      "rationale": "Slot 0 is live user slot — silent overwrite would destroy presets",
+      "phase": "4"
+    },
+    {
+      "decision": "qc push refuses occupied slots (SlotOccupiedError)",
+      "rationale": "Only write to empty slots; guard implemented in write_preset via read_live_grid() after navigate_to_slot()",
+      "phase": "4"
+    },
+    {
+      "decision": "qc download queues WiFi sync, no local binary saved",
+      "rationale": "Cortex Cloud has no binary download URL (Critical Finding 3, verified 2026-12-08). Download button POSTs to api/v1/user/downloaded_products/{id}; device syncs via WiFi to Downloads bank",
+      "phase": "4"
+    },
+    {
+      "decision": "qc download navigates to /cloud/discover/preset/view/{id}",
+      "rationale": "/cloud/preset/{id} is wrong URL; detail page only at discover path",
+      "phase": "4"
+    },
+    {
+      "decision": "expect_response with exact predicate + networkidle for SPA navigation",
+      "rationale": "React useEffect fires XHR after page load event; networkidle needed for button to render",
+      "phase": "4"
+    }
+  ],
+  "uncommitted_files": [".env", ".planning/config.json", ".planning/phases/01-protocol-foundation/01-06-SUMMARY.md", "src/qcai/transport.py"],
+  "next_action": "Run /gsd:plan-phase 5 to plan Phase 5 (CLI & Integration)",
+  "context_notes": "Phase 4 fully complete and hardware-gate verified. All 220 tests passing. The only uncommitted files are pre-existing untracked/modified files from earlier phases, not from Phase 4 work."
+}
