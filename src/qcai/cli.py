@@ -204,7 +204,7 @@ def build(description: str, artist: str | None, state_file: str, slot_override: 
     tone_director = ToneDirector()
 
     # Outer SIGINT-safe lifecycle: session may not be opened yet during generation.
-    # session.close() is idempotent; only call it if the session was created.
+    # The outer finally is idempotent — only releases the handle if session was created.
     session = None
     try:
         # Step 5: Generate + assemble inside a transient spinner (D progress criterion).
@@ -296,7 +296,7 @@ def build(description: str, artist: str | None, state_file: str, slot_override: 
         sys.exit(130)
     finally:
         # Outer finally always releases the USB handle when a session was opened.
-        # session.close() is idempotent — safe to call even after partial connect.
+        # Idempotent — safe to call even after partial connect or if never connected.
         if session is not None:
             session.close()
 
@@ -344,41 +344,50 @@ def read() -> None:
     D-03: DeviceLostError prints clean message and exits non-zero.
     """
     session = SessionManager()
-
+    # Outer SIGINT-safe lifecycle: outer try/except KeyboardInterrupt/finally ensures
+    # the USB handle is released exactly once on success, error, timeout, or Ctrl+C (T-05-06).
     try:
-        session.connect()
-    except DeviceConflictError as exc:
-        click.echo(str(exc), err=True)
-        sys.exit(1)
-    except DeviceNotFoundError as exc:
-        click.echo(str(exc), err=True)
-        sys.exit(1)
-    except DeviceLostError:
-        # D-03: device disconnected during handshake
-        click.echo("Device disconnected — reconnect your QC and retry.", err=True)
-        sys.exit(1)
-    except Exception as exc:
-        click.echo(f"Unexpected error during connect: {exc}", err=True)
-        sys.exit(1)
+        try:
+            session.connect()
+        except DeviceConflictError as exc:
+            click.echo(str(exc), err=True)
+            sys.exit(1)
+        except DeviceNotFoundError as exc:
+            click.echo(str(exc), err=True)
+            sys.exit(1)
+        except DeviceLostError:
+            # D-03: device disconnected during handshake
+            click.echo("Device disconnected — reconnect your QC and retry.", err=True)
+            sys.exit(1)
+        except TimeoutError as exc:
+            click.echo(f"Device timeout during connect: {exc}", err=True)
+            sys.exit(1)
+        except Exception as exc:
+            click.echo(f"Unexpected error during connect: {exc}", err=True)
+            sys.exit(1)
 
-    # Post-connect block: always close the session, even if read fails (D-03)
-    try:
-        binary_preset = session.read_current_preset()
-    except DeviceLostError:
-        # D-03: device disconnected during preset read
-        click.echo("Device disconnected — reconnect your QC and retry.", err=True)
-        sys.exit(1)
-    except TimeoutError as exc:
-        click.echo(f"Device timeout: {exc}", err=True)
-        sys.exit(1)
-    except Exception as exc:
-        click.echo(f"Unexpected error reading preset: {exc}", err=True)
-        sys.exit(1)
+        # Post-connect block — no inner finally; outer finally handles cleanup (D-03)
+        try:
+            binary_preset = session.read_current_preset()
+        except DeviceLostError:
+            # D-03: device disconnected during preset read
+            click.echo("Device disconnected — reconnect your QC and retry.", err=True)
+            sys.exit(1)
+        except TimeoutError as exc:
+            click.echo(f"Device timeout: {exc}", err=True)
+            sys.exit(1)
+        except Exception as exc:
+            click.echo(f"Unexpected error reading preset: {exc}", err=True)
+            sys.exit(1)
+
+    except KeyboardInterrupt:
+        click.echo("\nInterrupted — releasing USB session.", err=True)
+        sys.exit(130)
     finally:
-        # Always close the session — prevents leaving the USB session open (D-03)
+        # Outer finally always releases the USB handle (T-05-06, T-05-07).
         session.close()
 
-    # Decode the binary preset into a PresetGraph
+    # Decode the binary preset into a PresetGraph (D-05 — session already closed)
     try:
         graph = ProtobufCodec.decode(binary_preset)
     except Exception as exc:
@@ -414,6 +423,11 @@ def search(query: str) -> None:
     except CloudError as exc:
         click.echo(f"Cloud error: {exc}", err=True)
         sys.exit(1)
+    except KeyboardInterrupt:
+        # T-05-09: CloudBrowser.__exit__ closes the browser via the with-statement;
+        # exit 130 (SIGINT convention) after a friendly message.
+        click.echo("\nInterrupted.", err=True)
+        sys.exit(130)
     except Exception as exc:
         click.echo(f"Unexpected error: {exc}", err=True)
         sys.exit(1)
@@ -482,7 +496,7 @@ def push(file_path: pathlib.Path, slot: int) -> None:
 
     Protobuf bytes are decoded BEFORE the USB session is opened — a malformed file
     never reaches the device (T-04-12). The USB session is always closed, even on
-    write failure (T-04-13, `finally: session.close()`).
+    write failure (T-04-13 — outer finally handles cleanup).
 
     Cortex Control must be quit before connecting (USB session exclusivity).
     """
@@ -511,36 +525,49 @@ def push(file_path: pathlib.Path, slot: int) -> None:
         click.echo(str(raise_exc), err=True)
         sys.exit(1)
 
-    # Step 5: Connect USB session
+    # Step 5-6: Connect + write in a single outer SIGINT-safe lifecycle (T-05-06).
+    # The outer finally releases the USB handle exactly once in all code paths.
     session = SessionManager()
     try:
-        session.connect()
-    except DeviceConflictError as exc:
-        click.echo(str(exc), err=True)
-        sys.exit(1)
-    except DeviceNotFoundError as exc:
-        click.echo(str(exc), err=True)
-        sys.exit(1)
-    except DeviceLostError:
-        click.echo("Device disconnected — reconnect your QC and retry.", err=True)
-        sys.exit(1)
+        try:
+            session.connect()
+        except DeviceConflictError as exc:
+            click.echo(str(exc), err=True)
+            sys.exit(1)
+        except DeviceNotFoundError as exc:
+            click.echo(str(exc), err=True)
+            sys.exit(1)
+        except DeviceLostError:
+            click.echo("Device disconnected — reconnect your QC and retry.", err=True)
+            sys.exit(1)
+        except TimeoutError as exc:
+            click.echo(f"Device timeout during connect: {exc}", err=True)
+            sys.exit(1)
+        except Exception as exc:
+            click.echo(f"Unexpected error during connect: {exc}", err=True)
+            sys.exit(1)
 
-    # Step 6: Write preset to device (T-04-13 — finally ensures session.close())
-    try:
-        session.write_preset(graph, slot=slot)
-    except SlotOccupiedError as exc:
-        click.echo(str(exc), err=True)
-        sys.exit(1)
-    except DeviceLostError:
-        click.echo("Device disconnected during write — reconnect your QC and retry.", err=True)
-        sys.exit(1)
-    except Exception as exc:
-        click.echo(f"Write failed: {exc}", err=True)
-        sys.exit(1)
+        # Step 6: Write preset — no inner finally; outer finally handles cleanup (T-04-13)
+        try:
+            session.write_preset(graph, slot=slot)
+        except SlotOccupiedError as exc:
+            click.echo(str(exc), err=True)
+            sys.exit(1)
+        except DeviceLostError:
+            click.echo("Device disconnected during write — reconnect your QC and retry.", err=True)
+            sys.exit(1)
+        except Exception as exc:
+            click.echo(f"Write failed: {exc}", err=True)
+            sys.exit(1)
+
+    except KeyboardInterrupt:
+        click.echo("\nInterrupted — releasing USB session.", err=True)
+        sys.exit(130)
     finally:
+        # Outer finally always releases the USB handle (T-05-06, T-04-13).
         session.close()
 
-    # Step 7: Success confirmation
+    # Step 7: Success confirmation (only reached after write_preset succeeds)
     bank_num = (slot // 8) + 1
     preset_letter = chr(65 + slot % 8)
     click.echo(f"Pushed: {file_path.name} → slot {slot} (Bank {bank_num}{preset_letter})")
@@ -612,6 +639,11 @@ def download(index: int) -> None:
     except CloudError as exc:
         click.echo(f"Cloud error: {exc}", err=True)
         sys.exit(1)
+    except KeyboardInterrupt:
+        # T-05-09: CloudBrowser.__exit__ closes the browser via the with-statement;
+        # exit 130 (SIGINT convention) after a friendly message.
+        click.echo("\nInterrupted.", err=True)
+        sys.exit(130)
     except Exception as exc:
         click.echo(f"Unexpected error during download: {exc}", err=True)
         sys.exit(1)
