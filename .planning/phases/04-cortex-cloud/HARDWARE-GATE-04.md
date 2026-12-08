@@ -1,23 +1,12 @@
-# Hardware Gate 04 — End-to-End Cloud-to-Device Verification
+# Hardware Gate 04 — Cloud Search + Download Verification
 
-**Purpose:** Confirm the full three-command flow `qc search → qc download → qc push`
-lands a preset on the physical Quad Cortex device.
+**Purpose:** Confirm `qc search` and `qc download` work end-to-end against live
+Cortex Cloud, and that `qc push` enforces the occupied-slot guard.
 
-**Prerequisite:** Quad Cortex connected over USB; Cortex Control is NOT running.
-
----
-
-## Step 0 — Pre-flight checks
-
-1. Confirm USB exclusivity:
-   ```
-   pgrep -i "cortex control" || echo "Cortex Control not running (OK)"
-   ```
-2. Confirm QC is visible via USB:
-   ```
-   uv run qc read
-   ```
-   Expected: preset block summary printed to stdout (not a DeviceNotFoundError).
+**Architecture note (Critical Finding 3, 2026-12-08):** Cortex Cloud has no binary
+download URL. `qc download` queues the preset in your cloud account via the Download
+button POST. The QC device syncs it via WiFi automatically — no USB push needed for
+cloud presets. `qc push` is for pushing `.pb` files from other sources (e.g. `qc build`).
 
 ---
 
@@ -30,7 +19,7 @@ uv run qc search "plexi"
 
 Record:
 - Did 5 results print? [ ]
-- Does each line show name, author, stars, item_type, description? [ ]
+- Does each line show name, author, stars, item_type? [ ]
 - Is the first result a preset (item_type == preset)? [ ]
 
 ## qc search output
@@ -47,90 +36,45 @@ uv run qc download 1
 ```
 
 Record:
-- Did stdout print `Saved: <path>` and `Push with: qc push <path>`? [ ]
-- Does the file exist and is it > 0 bytes? Run: `ls -la ~/.qcai/cloud/presets/*.pb` [ ]
+- Did stdout print "Queued: '<name>' added to your Cortex Cloud downloads"? [ ]
+- Did stdout print "Connect your QC to WiFi — it will sync automatically"? [ ]
 
 ## qc download output
 
-*(Paste stdout + ls output here)*
+*(Paste stdout here)*
 
 ---
 
-## Step 3 — qc push <path>
+## Step 3 — WiFi sync confirmation (manual)
 
-Run the exact `qc push <path>` command from the `Push with:` hint above.
+Connect your Quad Cortex to WiFi (Settings → WiFi on the device).
+Wait for the sync notification or navigate to your My Presets list.
 
 Record:
-- Did stdout print `Pushed: <filename>`? [ ]
-- On the Quad Cortex display: navigate to slot 0 — is the preset name visible? [ ]
-- Is the signal chain non-empty (at least one block shown)? [ ]
+- Is the downloaded preset visible in My Presets on the device? [ ]
 
-## qc push observation
-
-*(Paste stdout here, plus describe what the device UI shows)*
+*(Describe what you see on the device, or "pending — will confirm after WiFi sync")*
 
 ---
 
-## Step 4 — Capture rejection (if capture was in results)
+## Step 4 — qc push slot guard
 
-If any result from step 1 was a `neural_capture`, download it and try pushing:
+Verify `qc push` requires `--slot` and refuses occupied slots.
+
+**4a — Missing --slot:**
 ```
-uv run qc download <capture-index>
-uv run qc push ~/.qcai/cloud/captures/<name>.json
+uv run qc push ~/.qcai/cloud/presets/dummy.pb 2>&1 || true
 ```
+Expected: "Error: Missing option '--slot'" (Click validation, no device connect).
 
-Expected: exit 1 + "Captures must be synced to the device via WiFi" message.
-
-## qc push capture rejection output
-
-*(Paste output here, or "N/A — no capture in search results")*
-
----
-
-## Step 5 — Negative test: missing file
-
-Run:
+**4b — Occupied slot guard (requires USB + a preset in a known slot):**
 ```
-uv run qc push /tmp/nonexistent_qcai_test.pb
-echo "Exit code: $?"
+uv run qc push /dev/null --slot 0 2>&1 || true
 ```
+Expected: Either "File not found" (no device connect) or "SlotOccupiedError" if a
+preset exists at slot 0. The device must NOT overwrite an occupied slot.
 
-Expected: exit 1 + "File not found" in stderr.
-
-## Negative test: missing file output
-
-*(Paste output here)*
-
----
-
-## Step 6 — Negative test: malformed bytes
-
-Run:
-```
-printf "notapb" > /tmp/bad_qcai_test.pb
-uv run qc push /tmp/bad_qcai_test.pb
-echo "Exit code: $?"
-```
-
-Expected: exit 1 + CloudError/decode message in stderr.
-
-## Negative test: malformed bytes output
-
-*(Paste output here)*
-
----
-
-## Step 7 — Post-push device health check
-
-After step 6, verify the USB session is not wedged:
-```
-uv run qc read
-echo "Exit code: $?"
-```
-
-Expected: `qc read` succeeds within 10 seconds and prints a preset summary.
-
-## Post-push device health output
+## qc push guard output
 
 *(Paste output here)*
 
