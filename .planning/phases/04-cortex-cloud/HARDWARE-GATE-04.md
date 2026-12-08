@@ -48,10 +48,11 @@ Record:
 ## Step 3 — WiFi sync confirmation (manual)
 
 Connect your Quad Cortex to WiFi (Settings → WiFi on the device).
-Wait for the sync notification or navigate to your My Presets list.
+Wait for the sync to complete, then navigate to the **Downloads** bank on the device
+(separate from My Presets — it is populated automatically from your Cortex Cloud account).
 
 Record:
-- Is the downloaded preset visible in My Presets on the device? [ ]
+- Is the downloaded preset visible in the Downloads bank on the device? [ ]
 
 *(Describe what you see on the device, or "pending — will confirm after WiFi sync")*
 

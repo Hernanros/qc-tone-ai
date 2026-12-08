@@ -580,7 +580,7 @@ def download(index: int) -> None:
         # Cloud presets have no binary download URL — the Download button queues
         # them in the cloud account; the QC device syncs via WiFi automatically.
         click.echo(f"Queued: '{stored_result.name}' added to your Cortex Cloud downloads.")
-        click.echo("Connect your QC to WiFi — it will sync automatically.")
+        click.echo("Connect your QC to WiFi — it will appear in the Downloads bank on the device.")
         return
 
     library = CloudLibrary()
