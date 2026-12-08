@@ -15,7 +15,7 @@ import pytest
 from click.testing import CliRunner
 
 from qcai.cli import main
-from qcai.errors import CloudError
+from qcai.errors import CloudError, SlotOccupiedError
 from qcai.models import PresetGraph
 from qcai.transport import DeviceConflictError, DeviceNotFoundError
 
@@ -222,3 +222,36 @@ def test_push_device_conflict_surfaces_message(
     assert "quit cortex control" in combined.lower() or "cortex control" in combined.lower(), (
         f"Expected conflict message: {combined!r}"
     )
+
+
+# ---------------------------------------------------------------------------
+# Test 6: SlotOccupiedError → clean exit with occupied-slot message
+# ---------------------------------------------------------------------------
+
+def test_push_occupied_slot_exits_with_message(
+    valid_pb_file: pathlib.Path, fake_graph: PresetGraph
+) -> None:
+    """When write_preset raises SlotOccupiedError, exit 1 with the slot message."""
+    runner = CliRunner()
+
+    with patch("qcai.cli.ProtobufCodec") as mock_codec_cls, \
+         patch("qcai.cli.SessionManager") as mock_session_cls:
+
+        mock_codec_cls.decode_bytes.return_value = fake_graph
+        mock_session = MagicMock()
+        mock_session_cls.return_value = mock_session
+        mock_session.write_preset.side_effect = SlotOccupiedError(
+            "Slot 160 (Bank 21A) already contains 'My Plexi' — choose an empty slot."
+        )
+
+        result = runner.invoke(main, ["push", str(valid_pb_file), "--slot", "160"])
+
+    assert result.exit_code == 1, (
+        f"Expected exit 1, got {result.exit_code}.\nOutput: {result.output!r}"
+    )
+    combined = result.output
+    assert "already contains" in combined.lower() or "occupied" in combined.lower() or "empty slot" in combined.lower(), (
+        f"Expected occupied-slot message: {combined!r}"
+    )
+    # session must still be closed (finally block)
+    mock_session.close.assert_called_once()

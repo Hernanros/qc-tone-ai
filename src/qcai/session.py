@@ -575,6 +575,8 @@ class SessionManager:
         Does NOT read back after writing (Pitfall 4 — read-after-write stale values).
 
         Security (T-03-11): slot is bounds-checked before any device write.
+        Never overwrites an occupied slot — raises SlotOccupiedError if the slot
+        already has a preset (name != "").
 
         Args:
             graph: PresetGraph instance to write.
@@ -584,11 +586,13 @@ class SessionManager:
         Raises:
             ValueError: If slot is not in the range 0-255 (T-03-11).
             DeviceLostError: If alive() probe returns False (device disconnected).
+            SlotOccupiedError: If the target slot already contains a preset.
         """
         if not (0 <= slot <= 255):
             raise ValueError(f"slot must be in 0-255, got {slot}")
 
         from qcai.codec import ProtobufCodec
+        from qcai.errors import SlotOccupiedError
         from qcai.proto import Preset_pb2
 
         # D-04: probe liveness before every write
@@ -597,6 +601,16 @@ class SessionManager:
 
         # Step 1: navigate so the target slot is active
         self.navigate_to_slot(slot)
+
+        # Guard: refuse to overwrite an occupied slot
+        current = self.read_live_grid()
+        if current.name:
+            bank_num = (slot // 8) + 1
+            preset_letter = chr(65 + slot % 8)
+            raise SlotOccupiedError(
+                f"Slot {slot} (Bank {bank_num}{preset_letter}) already contains "
+                f"'{current.name}' — choose an empty slot."
+            )
 
         # Step 2: send each block as a separate sparse GridMessage.
         # Confirmed from pyquadcortex source: the device processes blocks by (row, column)

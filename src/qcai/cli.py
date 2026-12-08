@@ -35,7 +35,7 @@ from qcai.block_planner import BlockPlanner
 from qcai.catalog import BlockCatalog
 from qcai.cloud_browser import CloudBrowser
 from qcai.codec import ProtobufCodec
-from qcai.errors import GenerationError, ValidationError, NoAvailableSlotError, CloudError, SelectorDriftError
+from qcai.errors import GenerationError, ValidationError, NoAvailableSlotError, SlotOccupiedError, CloudError, SelectorDriftError
 from qcai.models import PresetGraph
 from qcai.session import SessionManager
 from qcai.tone_director import ToneDirector
@@ -487,6 +487,9 @@ def push(file_path: pathlib.Path, slot: int) -> None:
     # Step 6: Write preset to device (T-04-13 — finally ensures session.close())
     try:
         session.write_preset(graph, slot=slot)
+    except SlotOccupiedError as exc:
+        click.echo(str(exc), err=True)
+        sys.exit(1)
     except DeviceLostError:
         click.echo("Device disconnected during write — reconnect your QC and retry.", err=True)
         sys.exit(1)

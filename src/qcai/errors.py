@@ -62,6 +62,14 @@ class ValidationError(QCToneAIError):
         self.violations = violations or []
 
 
+class SlotOccupiedError(QCToneAIError):
+    """The target slot already contains a preset — refuse to overwrite.
+
+    qc push only writes to empty slots. The user must choose an unoccupied
+    slot or clear the existing preset on the device first.
+    """
+
+
 class NoAvailableSlotError(QCToneAIError):
     """Banks G and H are full — no slot available to save a generated preset.
 
