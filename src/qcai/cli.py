@@ -17,6 +17,7 @@ import pathlib
 import sys
 
 import click
+from rich.progress import Progress, SpinnerColumn, TextColumn
 
 # Load .env from project root if present (dev convenience — never required in prod)
 _ENV_FILE = pathlib.Path(__file__).parent.parent.parent / ".env"
@@ -202,65 +203,105 @@ def build(description: str, artist: str | None, state_file: str, slot_override: 
     bank_mgr = AIBankManager(state_file)
     tone_director = ToneDirector()
 
-    # Step 5: Generate ToneSpec (3-retry loop with structured feedback)
+    # Outer SIGINT-safe lifecycle: session may not be opened yet during generation.
+    # session.close() is idempotent; only call it if the session was created.
+    session = None
     try:
-        spec = tone_director.generate(description, catalog, planner, artist_profile=artist_profile)
-    except GenerationError as exc:
-        click.echo(str(exc), err=True)
-        if exc.last_attempt_errors:
-            click.echo("Per-attempt errors:", err=True)
-            for i, err in enumerate(exc.last_attempt_errors, 1):
-                click.echo(f"  [{i}] {err}", err=True)
-        sys.exit(1)
+        # Step 5: Generate + assemble inside a transient spinner (D progress criterion).
+        # Errors are captured and re-raised AFTER the spinner exits (Pitfall 3 —
+        # never call sys.exit() while the Progress spinner is live).
+        gen_error = None
+        val_error = None
+        spec = None
+        graph = None
 
-    # Step 6: Assemble PresetGraph (hash + param range validation)
-    try:
-        graph = planner.assemble(spec)
-    except ValidationError as exc:
-        click.echo(str(exc), err=True)
-        sys.exit(1)
+        with Progress(
+            SpinnerColumn(),
+            TextColumn("[progress.description]{task.description}"),
+            transient=True,
+        ) as progress:
+            task = progress.add_task("Generating preset...", total=None)
+            try:
+                spec = tone_director.generate(
+                    description, catalog, planner, artist_profile=artist_profile
+                )
+            except GenerationError as exc:
+                gen_error = exc
 
-    # Step 7: Resolve target slot
-    if slot_override is not None:
-        if bank_mgr.is_used(slot_override):
-            click.echo(
-                f"Slot {slot_override} is already tracked in the state file. "
-                f"Use a different slot or clear the state file.",
-                err=True,
-            )
+            progress.update(task, description="Assembling blocks...")
+            if gen_error is None:
+                try:
+                    graph = planner.assemble(spec)
+                except ValidationError as exc:
+                    val_error = exc
+
+        # Handle generation/validation errors after spinner has closed (Pitfall 3)
+        if gen_error is not None:
+            click.echo(str(gen_error), err=True)
+            if gen_error.last_attempt_errors:
+                click.echo("Per-attempt errors:", err=True)
+                for i, err in enumerate(gen_error.last_attempt_errors, 1):
+                    click.echo(f"  [{i}] {err}", err=True)
             sys.exit(1)
-        slot = slot_override
-    else:
+        if val_error is not None:
+            click.echo(str(val_error), err=True)
+            sys.exit(1)
+
+        # Step 7: Resolve target slot
+        if slot_override is not None:
+            if bank_mgr.is_used(slot_override):
+                click.echo(
+                    f"Slot {slot_override} is already tracked in the state file. "
+                    f"Use a different slot or clear the state file.",
+                    err=True,
+                )
+                sys.exit(1)
+            slot = slot_override
+        else:
+            try:
+                slot = bank_mgr.next_available_slot()
+            except NoAvailableSlotError as exc:
+                click.echo(str(exc), err=True)
+                sys.exit(1)
+
+        # Step 8: Connect USB session
+        session = SessionManager()
         try:
-            slot = bank_mgr.next_available_slot()
-        except NoAvailableSlotError as exc:
+            session.connect()
+        except DeviceConflictError as exc:
+            click.echo(str(exc), err=True)
+            sys.exit(1)
+        except DeviceNotFoundError as exc:
+            click.echo(str(exc), err=True)
+            sys.exit(1)
+        except DeviceLostError:
+            click.echo("Device disconnected — reconnect your QC and retry.", err=True)
+            sys.exit(1)
+        except TimeoutError as exc:
+            click.echo(f"Device timeout during connect: {exc}", err=True)
+            sys.exit(1)
+
+        # Step 9: Write preset to device
+        try:
+            session.write_preset(graph, slot=slot)
+        except SlotOccupiedError as exc:
+            click.echo(str(exc), err=True)
+            sys.exit(1)
+        except (DeviceLostError, ValueError, TimeoutError) as exc:
             click.echo(str(exc), err=True)
             sys.exit(1)
 
-    # Step 8: Connect and write
-    session = SessionManager()
-    try:
-        session.connect()
-    except DeviceConflictError as exc:
-        click.echo(str(exc), err=True)
-        sys.exit(1)
-    except DeviceNotFoundError as exc:
-        click.echo(str(exc), err=True)
-        sys.exit(1)
-    except DeviceLostError:
-        click.echo("Device disconnected — reconnect your QC and retry.", err=True)
-        sys.exit(1)
-
-    # Step 9: Write preset to device
-    try:
-        session.write_preset(graph, slot=slot)
-    except (DeviceLostError, ValueError) as exc:
-        click.echo(str(exc), err=True)
-        sys.exit(1)
+    except KeyboardInterrupt:
+        click.echo("\nInterrupted — releasing USB session.", err=True)
+        sys.exit(130)
     finally:
-        session.close()
+        # Outer finally always releases the USB handle when a session was opened.
+        # session.close() is idempotent — safe to call even after partial connect.
+        if session is not None:
+            session.close()
 
-    # Mark slot used ONLY after write_preset succeeds (T-03-13)
+    # Mark slot used ONLY after write_preset succeeds (T-03-13).
+    # Runs after the outer try/finally — not reached on any error or Ctrl+C path.
     bank_mgr.mark_used(slot, graph.name)
 
     # --- D-08: Print block summary to stdout ---
