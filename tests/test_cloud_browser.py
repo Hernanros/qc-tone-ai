@@ -352,10 +352,11 @@ class TestCloudBrowserSearch:
         # The search goto call is after _ensure_authenticated's goto
         goto_calls = mock_page.goto.call_args_list
         # _ensure_authenticated navigates to CLOUD_URL first, then search navigates
-        search_urls = [c[0][0] for c in goto_calls if "search" in c[0][0]]
-        assert search_urls, "Expected at least one goto call for the search URL"
-        assert "hello+world+%26+more" in search_urls[0], (
-            f"Expected URL-encoded query in {search_urls[0]!r}"
+        # to /cloud/discover/preset?query={encoded} (verified 2026-12-08)
+        discover_urls = [c[0][0] for c in goto_calls if "discover" in c[0][0]]
+        assert discover_urls, "Expected at least one goto call for the discover/search URL"
+        assert "hello+world+%26+more" in discover_urls[0], (
+            f"Expected URL-encoded query in {discover_urls[0]!r}"
         )
 
     def test_search_limit_respected(self, tmp_path):

@@ -51,6 +51,13 @@ SESSION_PATH = pathlib.Path.home() / ".qcai" / "cloud_session.json"
 CLOUD_URL = "https://cloud.neuraldsp.com/cloud"
 LOGIN_URL = "https://cloud.neuraldsp.com/cloud/login"
 
+# Discover pages — navigating with ?query={term} triggers the search XHR automatically.
+# Verified 2026-12-08: /cloud/discover is the actual search route (not /cloud/search).
+# The page redirects to /cloud/discover/preset (strips query param from URL bar)
+# but fires cloud-api.neuraldsp.com/search/v1/for/preset?query={term}&... first.
+_DISCOVER_PRESET_URL = "https://cloud.neuraldsp.com/cloud/discover/preset"
+_DISCOVER_CAPTURE_URL = "https://cloud.neuraldsp.com/cloud/discover/neuralCapture"
+
 # Post-login selector: SVG title contains "User menu" (e.g. "hairnone - User menu").
 # Source: WAVE0-DEVTOOLS-FINDINGS.md §2
 POST_LOGIN_SELECTOR = 'svg[title*="User menu"]'
@@ -209,30 +216,30 @@ class CloudBrowser:
                     pass
 
         encoded = urllib.parse.quote_plus(query)
-        search_url = f"{CLOUD_URL}/search?q={encoded}"
+        # Navigate to the Discover page with the query as a URL param.
+        # Verified 2026-12-08: /cloud/discover/preset?query={term} triggers the
+        # search XHR before the default empty-query XHR fires on page load.
+        search_url = f"{_DISCOVER_PRESET_URL}?query={encoded}"
 
         # Register handler before expect_response so we capture every matching
-        # response, not just the first one (future: pagination, captures + presets).
+        # response (preset + capture XHRs), not just the first one.
         self._page.on("response", _handle_response)
         try:
-            # expect_response BEFORE goto: Cortex Cloud is a React SPA; goto()
-            # returns on the browser "load" event, which fires before the React
-            # useEffect that triggers the XHR to cloud-api.neuraldsp.com.
-            # networkidle can therefore settle BEFORE the XHR starts.
-            # Wrapping in expect_response guarantees we block until the first
-            # matching response arrives, regardless of when the SPA fires it.
+            # Match specifically on path AND encoded query to avoid triggering
+            # on the subsequent empty-query XHR that fires after page load.
             with self._page.expect_response(
-                lambda r: _SEARCH_API_HOST in r.url and r.status == 200,
+                lambda r: r.status == 200
+                    and _SEARCH_API_PRESET_PATH in r.url
+                    and f"query={encoded}" in r.url,
                 timeout=10_000,
             ) as _resp_info:
                 self._page.goto(search_url)
-                logger.debug("CloudBrowser: navigated to search page, query=%r", query)
-            _resp_info.value  # blocks here until the XHR response arrives
+                logger.debug("CloudBrowser: navigated to discover page, query=%r", query)
+            _resp_info.value  # blocks here until the search XHR arrives
         except Exception as exc:
             self._page.remove_listener("response", _handle_response)
             raise SelectorDriftError(
-                f"No search API response from {_SEARCH_API_HOST!r} for query "
-                f"{query!r} within 10 s — cloud-api.neuraldsp.com did not respond. "
+                f"No search API response for query {query!r} within 10 s. "
                 "Check your session or update cloud_browser.py."
             ) from exc
 
