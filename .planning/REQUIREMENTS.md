@@ -7,9 +7,9 @@
 
 ### Protocol
 
-- [ ] **PROT-01**: System establishes exclusive USB-HID session with the Quad Cortex (VID 0x152A / PID 0x880A, interface 5) on startup
-- [ ] **PROT-02**: System maintains a 200ms KeepAlive heartbeat to prevent session drop
-- [ ] **PROT-03**: System detects when Cortex Control is already holding the USB session and surfaces a human-readable error ("Quit Cortex Control first")
+- [x] **PROT-01**: System establishes exclusive USB-HID session with the Quad Cortex (VID 0x152A / PID 0x880A, interface 5) on startup
+- [x] **PROT-02**: System maintains a 200ms KeepAlive heartbeat to prevent session drop
+- [x] **PROT-03**: System detects when Cortex Control is already holding the USB session and surfaces a human-readable error ("Quit Cortex Control first")
 - [x] **PROT-04**: System can read the current preset from the device as a decoded PresetGraph
 - [x] **PROT-05**: System can write a PresetGraph to the device as a valid binary protobuf preset
 
@@ -24,8 +24,8 @@
 
 ### AI Generation
 
-- [ ] **AIGEN-01**: User can describe a tone in natural language and receive a valid, pushable QC preset ("Fender-style clean with spring reverb and slight breakup")
-- [ ] **AIGEN-02**: Generated presets contain only block IDs validated against the live device block catalog — no hallucinated model names
+- [x] **AIGEN-01**: User can describe a tone in natural language and receive a valid, pushable QC preset ("Fender-style clean with spring reverb and slight breakup")
+- [x] **AIGEN-02**: Generated presets contain only block IDs validated against the live device block catalog — no hallucinated model names
 - [x] **AIGEN-03**: AI assigns expression pedal parameters with min/max sweep range for each generated preset (default: volume or wah as appropriate to tone)
 - [x] **AIGEN-04**: AI scaffolds all 8 scenes per preset with meaningful names and per-scene bypass states (e.g., Verse Clean, Chorus Crunch, Lead, Heavy Lead, Ambient, Rhythm, Boost, Bypass)
 - [x] **AIGEN-05**: AI assigns blocks to stomp footswitches with logical groupings (e.g., stomp 1 = boost/OD, stomp 2 = delay, stomp 3 = reverb)
@@ -36,15 +36,15 @@
 - [x] **CLOUD-01**: User can search Cortex Cloud for captures and presets by keyword using Playwright browser automation
 - [x] **CLOUD-02**: User can browse search results with preset metadata (name, author, rating, block count)
 - [x] **CLOUD-03**: User can download a cloud preset or capture to a local library
-- [ ] **CLOUD-04**: User can push a downloaded cloud preset directly to the Quad Cortex device in one command
+- [x] **CLOUD-04**: User can push a downloaded cloud preset directly to the Quad Cortex device in one command
 
 ### CLI
 
-- [ ] **CLI-01**: User can run `qc build "<description>"` to generate and push a preset
-- [ ] **CLI-02**: User can run `qc search "<query>"` to browse Cortex Cloud
-- [ ] **CLI-03**: User can run `qc push <preset-file>` to push a local preset to the device
-- [ ] **CLI-04**: User can run `qc read` to dump the current device preset
-- [ ] **CLI-05**: System handles SIGINT (Ctrl+C) gracefully — releases USB session cleanly before exit
+- [x] **CLI-01**: User can run `qc build "<description>"` to generate and push a preset
+- [x] **CLI-02**: User can run `qc search "<query>"` to browse Cortex Cloud
+- [x] **CLI-03**: User can run `qc push <preset-file>` to push a local preset to the device
+- [x] **CLI-04**: User can run `qc read` to dump the current device preset
+- [x] **CLI-05**: System handles SIGINT (Ctrl+C) gracefully — releases USB session cleanly before exit
 
 ## v2 Requirements
 
