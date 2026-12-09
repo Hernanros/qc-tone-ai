@@ -56,6 +56,8 @@ _MSG_MODEL_REPO = pa.CortexMessageType.ModelRepo      # 51
 _MSG_KEEPALIVE = pa.CortexMessageType.KeepAlive       # 32
 _MSG_SETLIST_POSITION = pa.CortexMessageType.SetlistPosition  # 2
 _MSG_FILE = pa.CortexMessageType.File  # 4
+_MSG_SCENE_LABEL = pa.CortexMessageType.SceneLabel  # 23
+_MSG_SCENE_COLOR = pa.CortexMessageType.SceneColor  # 48
 
 # MessageAction values (NOTE: READ=3, UPDATE=1, CREATE=0 from actual generated enum)
 _ACTION_READ = pa.MessageAction.READ      # 3
@@ -643,7 +645,42 @@ class SessionManager:
                 time.sleep(0.1)
         logger.debug("SessionManager: grid blocks written for preset=%r slot=%d", graph.name, slot)
 
-        # Step 3: persist the grid to the target slot
+        # Step 3: load full preset data via RecallPreset UPDATE to push bypass state,
+        # scene configuration, and other metadata that sparse GridMessages don't carry.
+        # RecallPreset UPDATE is distinct from GridMessage — it loads a complete preset
+        # onto the grid including all BinaryPreset fields (bypass, scene_labels, etc.).
+        from qcai.codec import ProtobufCodec
+        from qcai.proto import Preset_pb2
+        full_bp = Preset_pb2.BinaryPreset()
+        full_bp.ParseFromString(ProtobufCodec.encode(graph))
+        recall_update = pa.RecallPresetMessage(action=_ACTION_UPDATE)
+        recall_update.preset.CopyFrom(full_bp)
+        self._send_message(_MSG_RECALL_PRESET, recall_update)
+        time.sleep(0.3)
+        logger.debug("SessionManager: RecallPreset UPDATE sent with full preset data")
+
+        # Step 4: send dedicated SceneLabel messages — the QC uses these to persist
+        # scene names, separate from BinaryPreset.scene_labels in the grid state.
+        for i, label in enumerate(graph.scene_labels[:8]):
+            if label:
+                lmsg = pa.SceneLabelMessage(action=_ACTION_UPDATE)
+                lmsg.index = i
+                lmsg.label = label
+                self._send_message(_MSG_SCENE_LABEL, lmsg)
+                time.sleep(0.03)
+        logger.debug("SessionManager: SceneLabel messages sent for %d scenes", graph.scene_labels.count("") and 0 or len([s for s in graph.scene_labels if s]))
+
+        # Step 5: send dedicated SceneColor messages.
+        for i, color in enumerate(graph.scene_colors[:8]):
+            if color:
+                cmsg = pa.SceneColorMessage(action=_ACTION_UPDATE)
+                cmsg.index = i
+                cmsg.color = color
+                self._send_message(_MSG_SCENE_COLOR, cmsg)
+                time.sleep(0.03)
+        logger.debug("SessionManager: SceneColor messages sent")
+
+        # Step 6: persist the grid to the target slot
         self.save_to_slot(graph.name, slot)
 
     def close(self) -> None:
