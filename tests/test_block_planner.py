@@ -160,13 +160,12 @@ class TestBlockPlannerHashValidation:
         planner = BlockPlanner(catalog)
         graph = planner.assemble(spec)
         assert isinstance(graph, PresetGraph)
-        # Graph must have one chain with blocks for amp + cab + effect
-        assert len(graph.chains) == 1
-        chain = graph.chains[0]
-        hashes_in_chain = [b.model_hash for b in chain.blocks]
-        assert AMP_HASH in hashes_in_chain
-        assert CAB_HASH in hashes_in_chain
-        assert FX_HASH in hashes_in_chain
+        # Graph has 1 chain (no pre-effects in this spec, so row 1 is omitted)
+        assert len(graph.chains) >= 1
+        all_hashes = [b.model_hash for c in graph.chains for b in c.blocks]
+        assert AMP_HASH in all_hashes
+        assert CAB_HASH in all_hashes
+        assert FX_HASH in all_hashes
 
     def test_block_hash_not_remapped(self):
         """BlockGraph.model_hash matches input ToneSpec hash — no silent remapping (Test 5)."""

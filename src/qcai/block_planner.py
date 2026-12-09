@@ -256,12 +256,20 @@ class BlockPlanner:
             params = [ParamGraph(index=p.param_index, float_value=p.value) for p in effect.params]
             return BlockGraph(model_hash=effect.block_hash, column=col, params=params)
 
+        # Pre-effects go on row 1 (lane B); amp → cab → post-effects on row 0 (lane A).
+        # This gives a 2-row visual layout in Cortex Control instead of one cramped line.
+        # QC rows run in parallel by default — place pre-effects at cols matching the
+        # amp column so they visually precede it, with the same column indices.
         pre_blocks = [_build_effect(e, i) for i, e in enumerate(pre_effects)]
         amp_block = BlockGraph(model_hash=spec.amp_hash, column=amp_col, params=[])
         cab_block = BlockGraph(model_hash=spec.cab_hash, column=cab_col, params=[])
         post_blocks = [_build_effect(e, self._POST_START_COL + i) for i, e in enumerate(post_effects)]
 
-        all_blocks = pre_blocks + [amp_block, cab_block] + post_blocks
+        main_blocks = [amp_block, cab_block] + post_blocks
+
+        chains = [ChainGraph(row=0, blocks=main_blocks)]
+        if pre_blocks:
+            chains.append(ChainGraph(row=1, blocks=pre_blocks))
 
         # --- Step 6: Build metadata and PresetGraph ---
         if spec.name:
@@ -278,7 +286,7 @@ class BlockPlanner:
 
         graph = PresetGraph(
             name=preset_name,
-            chains=[ChainGraph(row=0, blocks=all_blocks)],
+            chains=chains,
             scene_labels=scene_labels,
             scene_colors=list(self._SCENE_COLORS),
         )
@@ -305,8 +313,11 @@ class BlockPlanner:
         reverb_seen = False
         delay_seen = False
         bstate.rows.setdefault(0, {})
-        for block in pre_blocks:
-            bstate.rows[0][block.column] = list(PRE_BYPASS)
+        # Pre-effects are on row 1 now
+        if pre_blocks:
+            bstate.rows.setdefault(1, {})
+            for block in pre_blocks:
+                bstate.rows[1][block.column] = list(PRE_BYPASS)
         for effect, block in zip(post_effects, post_blocks):
             cat = effect.category.lower()
             if "reverb" in cat and not reverb_seen:
@@ -322,8 +333,9 @@ class BlockPlanner:
         # --- Step 7: Wire expression pedal into target block ---
         ep = spec.expression_pedal
         if ep is not None:
+            all_blocks_flat = pre_blocks + main_blocks
             target_block = next(
-                (b for b in all_blocks if b.column == _slot_to_column(ep.block_slot, amp_col, cab_col)),
+                (b for b in all_blocks_flat if b.column == _slot_to_column(ep.block_slot, amp_col, cab_col)),
                 None,
             )
             if target_block is not None:
@@ -336,9 +348,10 @@ class BlockPlanner:
                 target_block.params.append(ep_param)
 
         # --- Step 8: Build stomp assignments ---
+        all_blocks_flat = pre_blocks + main_blocks
         for sg in spec.stomp_groups:
             stomped_block = next(
-                (b for b in all_blocks if b.column == _slot_to_column(sg.block_slot, amp_col, cab_col)),
+                (b for b in all_blocks_flat if b.column == _slot_to_column(sg.block_slot, amp_col, cab_col)),
                 None,
             )
             if stomped_block is not None:

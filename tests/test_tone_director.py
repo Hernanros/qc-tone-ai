@@ -144,9 +144,9 @@ class TestToneDirectorInit:
             director = ToneDirector(api_key="sk-ant-test")
             assert director.model == TONE_DIRECTOR_MODEL
 
-    def test_model_constant_is_haiku(self):
-        """TONE_DIRECTOR_MODEL must be claude-haiku-4-5-20251001 (T-03-07)."""
-        assert TONE_DIRECTOR_MODEL == "claude-haiku-4-5-20251001"
+    def test_model_constant_is_sonnet(self):
+        """TONE_DIRECTOR_MODEL must be a Sonnet model for quality tone generation."""
+        assert "sonnet" in TONE_DIRECTOR_MODEL.lower()
 
 
 class TestToneDirectorGenerate:
@@ -176,7 +176,7 @@ class TestToneDirectorGenerate:
         create_call = mock_client.messages.create
         assert create_call.called
         call_kwargs = create_call.call_args.kwargs
-        assert call_kwargs["model"] == "claude-haiku-4-5-20251001"
+        assert "sonnet" in call_kwargs["model"].lower()
 
     def test_calls_messages_create_with_correct_tool_choice(self):
         """generate() uses tool_choice={"type":"tool","name":"generate_tone_spec"}."""

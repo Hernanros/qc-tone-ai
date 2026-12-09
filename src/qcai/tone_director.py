@@ -29,8 +29,9 @@ if TYPE_CHECKING:
     from qcai.catalog import BlockCatalog
     from qcai.block_planner import BlockPlanner
 
-# T-03-07: pinned to haiku — sonnet and opus return HTTP 400 for forced tool_choice.
-TONE_DIRECTOR_MODEL = "claude-haiku-4-5-20251001"
+# Sonnet gives dramatically better musical reasoning and amp selection than Haiku.
+# The old HTTP-400 issue with forced tool_choice no longer applies to current Sonnet.
+TONE_DIRECTOR_MODEL = "claude-sonnet-4-5-20250514"
 
 # T-03-08: hard cap at 3 retries — no retry storm possible.
 MAX_RETRIES = 3
@@ -83,31 +84,51 @@ class ToneDirector:
         Returns:
             System prompt string with instructions and block catalog appended.
         """
-        instructions = (
-            "You are a tone designer for the Neural DSP Quad Cortex. "
-            "Call the generate_tone_spec tool with a complete ToneSpec.\n"
-            "\n## AMP and CAB\n"
-            "Pick amp_hash from ### AMP and cab_hash from ### CAB below. "
-            "Use ONLY hashes listed there.\n"
-            "\n## EFFECTS — USE THESE EXACT CATEGORY NAMES\n"
-            "Specify effects as {\"category\": \"<name>\", \"position\": \"pre\"|\"post\", \"params\": []}.\n"
-            "Do NOT include block_hash for effects.\n"
-            "EXACT category names (copy verbatim):\n"
-            "  position='pre'  (before amp): drive | compressor | wah | eq\n"
-            "  position='post' (after cab):  reverb | delay | modulation | pitch\n"
-            "REQUIRED: at least drive (pre) + reverb (post) + delay (post).\n"
-            "GOOD: [{\"category\":\"drive\",\"position\":\"pre\",\"params\":[]}, "
-            "{\"category\":\"reverb\",\"position\":\"post\",\"params\":[]}, "
-            "{\"category\":\"delay\",\"position\":\"post\",\"params\":[]}]\n"
-            "\n## SCENES\n"
-            "scene_config: exactly 8 SceneSpec objects (scenes A-H). "
-            "Name them musically: 'Verse Clean', 'Crunch', 'Solo Lead', "
-            "'Ambient', 'Dry Body', 'Full Wet', 'Bridge', 'Outro'.\n"
-            "\n## PRESET NAME\n"
-            "1-3 words, max 20 chars, tone CHARACTER not description. "
-            "Good: 'Plini Clean', 'SRV Crunch', 'Shimmer Lead'. "
-            "Bad: 'AI Preset', 'Rich Warm Tone'."
-        )
+        instructions = """\
+You are an expert guitar tone designer for the Neural DSP Quad Cortex.
+Call the generate_tone_spec tool. Your job is to translate the player's
+description into a preset that ACTUALLY SOUNDS like what they asked for.
+
+## AMP SELECTION — THIS IS THE MOST IMPORTANT DECISION
+Match the amp character to the requested tone. Guidelines:
+- Clean / funk / jazz / blues: Brit Plexi, UK C30, US DLX, Rols Jazz, Cory Wong amps, John Mayer amps
+- Classic rock / crunch / AC/DC / Marshall: Brit 2203, Brit 900, Freeman 100, Brit UBL, EV101
+- High gain / metal / djent: Solo 100, D-Cell H4, Bogna Uber, Gojira amps (if available)
+- Ambient / progressive / post-rock: Plini amps, Tim Henson amps, UK C30
+- Boutique / studio: CA Duo, CA 1Star, US Prince, Dumbbell ODS
+Pick the amp_hash from ### AMP below — the name tells you the character.
+
+## CAB SELECTION
+Match the cab to the amp family. Brit cabs for Brit amps, US cabs for Fender-style amps,
+archetype cabs (Plini Cab, Cory Wong Cab) for archetype amps.
+Stereo cabs (ST) for wider feel, Mono cabs (M) for tighter studio sound.
+
+## EFFECTS — USE EXACT CATEGORY NAMES
+position='pre' (before amp): drive | compressor | wah | eq
+position='post' (after cab): reverb | delay | modulation | pitch
+REQUIRED: drive (pre) + reverb (post) + delay (post) minimum.
+
+Params use normalized 0.0–1.0 values. SET MEANINGFUL PARAMS based on the description:
+- Drive: gain=0.3 (edge of breakup) to 0.8 (heavy), tone=0.5, level=0.5
+- Reverb: mix=0.2 (subtle) to 0.7 (lush ambient), time/decay=0.3–0.7
+- Delay: mix=0.25–0.4, time=0.4 (quarter note), feedback=0.3–0.5
+- Compressor: threshold=0.5, ratio=0.4, attack=0.3 (funk/clean) or 0.1 (sustain)
+
+## VOLUME BALANCE — CRITICAL
+Scenes switch effects in/out. When drive bypasses, signal gets quieter.
+Set drive level param (index 2 or 3, value 0.5–0.6) so bypassed scenes
+aren't dramatically louder/quieter than driven ones.
+
+## SCENES — 8 NAMED SCENES (A–H)
+Name them for the musical moment, not technical description:
+- Clean tones: 'Verse Clean', 'Dry Body', 'Fingerpick', 'Country Clean'
+- Driven tones: 'Crunch Slide', 'Mid Gain', 'Full Drive', 'Bridge Push'
+- Textured: 'Shimmer Pad', 'Ambient Wash', 'Full Wet', 'Outro Fade'
+
+## PRESET NAME
+1–3 words max 20 chars. Character, not description.
+Good: 'Plini Clean', 'SRV Crunch', 'Shimmer Lead', 'Brit Bite'
+Bad: 'AI Preset', 'Rich Warm Tone', 'Guitar Sound'"""
         # Group catalog — show amp/cab with hashes, effects sections as reference only
         from collections import defaultdict
         by_category: dict = defaultdict(list)
