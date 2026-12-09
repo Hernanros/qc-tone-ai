@@ -52,17 +52,20 @@ class BlockPlanner:
     _DEFAULT_PRE_CATEGORIES = ["drive", "compressor", "wah", "eq"]
     _DEFAULT_POST_CATEGORIES = [["reverb"], ["delay"]]
 
-    # 8 distinct scene colors (ARGB uint32 used by QC to identify configured scenes)
-    _SCENE_COLORS = [
-        0xFF4040FF,  # A: blue
-        0xFF40FF40,  # B: green
-        0xFFFF4040,  # C: red
-        0xFFFFFF40,  # D: yellow
-        0xFFFF40FF,  # E: magenta
-        0xFF40FFFF,  # F: cyan
-        0xFFFF8040,  # G: orange
-        0xFFFFFFFF,  # H: white
-    ]
+    # Scene color palette indices (1-8). The QC uses small integers, not raw ARGB.
+    # 0 = no color / stomp mode. Non-zero signals "this scene is configured."
+    _SCENE_COLORS = [1, 2, 3, 4, 5, 6, 7, 8]
+
+    # Fixed column positions for the spaced layout.
+    # Leaves gaps so the user can manually insert blocks in Cortex Control:
+    #   cols 0-2: pre-amp effects (up to 3), gaps visible between them
+    #   col  3  : amp (fixed)
+    #   col  4  : cab (fixed)
+    #   col  5  : empty — space for EQ, gate, or mod insertion
+    #   cols 6-7: post-amp effects (up to 2)
+    _AMP_COL = 3
+    _CAB_COL = 4
+    _POST_START_COL = 6  # leave col 5 empty as an insertion gap
 
     # Map LLM-generated common names to actual catalog category strings.
     # Catalog categories: amp, bass-amp, bass-drive, cab, capture, compressor,
@@ -235,13 +238,19 @@ class BlockPlanner:
                         f"[0.0, 1.0] for block 0x{effect.block_hash:08X}"
                     )
 
-        # --- Step 6: Build BlockGraph list ---
-        # Layout: pre-amp effects (0..N-1) → amp (N) → cab (N+1) → post-amp (N+2..)
+        # --- Step 6: Build BlockGraph list with spaced layout ---
+        # Spaced layout (8 columns total, 0-7):
+        #   cols 0..N-1 : pre-amp effects (packed left, max 3)
+        #   col  3      : amp (fixed — leaves gap(s) before it for user additions)
+        #   col  4      : cab (fixed)
+        #   col  5      : intentionally empty (insert EQ, gate, mod here)
+        #   cols 6..7   : post-amp effects (packed from col 6)
+        # This gives the user visible empty slots to drag blocks into Cortex Control.
         pre_effects = [e for e in spec.effects if e.position == "pre"]
         post_effects = [e for e in spec.effects if e.position != "pre"]
 
-        amp_col = len(pre_effects)
-        cab_col = amp_col + 1
+        amp_col = self._AMP_COL
+        cab_col = self._CAB_COL
 
         def _build_effect(effect: "EffectSpec", col: int) -> "BlockGraph":
             params = [ParamGraph(index=p.param_index, float_value=p.value) for p in effect.params]
@@ -250,7 +259,7 @@ class BlockPlanner:
         pre_blocks = [_build_effect(e, i) for i, e in enumerate(pre_effects)]
         amp_block = BlockGraph(model_hash=spec.amp_hash, column=amp_col, params=[])
         cab_block = BlockGraph(model_hash=spec.cab_hash, column=cab_col, params=[])
-        post_blocks = [_build_effect(e, cab_col + 1 + i) for i, e in enumerate(post_effects)]
+        post_blocks = [_build_effect(e, self._POST_START_COL + i) for i, e in enumerate(post_effects)]
 
         all_blocks = pre_blocks + [amp_block, cab_block] + post_blocks
 

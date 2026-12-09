@@ -376,8 +376,30 @@ def build(description: str, artist: str | None, state_file: str, slot_override: 
             status = f"OFF: {', '.join(off_blocks)}" if off_blocks else "all blocks on"
             click.echo(f"  {scene_letter} ({scene_name}): {status}")
         click.echo("")
-        click.echo("On your QC: press SCENES (bottom-right of footswitches) to enter Scene Mode,")
-        click.echo("then stomp A-H to switch scenes.")
+        click.echo("On your QC: press SCENES (bottom-right footswitch row) to enter Scene Mode,")
+        click.echo("then stomp A–H to switch scenes.")
+
+    # Line 6: Read back from device and confirm bypass survived the write
+    click.echo("")
+    click.echo("Verifying bypass on device…")
+    try:
+        verify_session = SessionManager()
+        verify_session.connect()
+        raw_back = verify_session.recall_preset(slot)
+        verify_session.close()
+        from qcai.codec import ProtobufCodec
+        graph_back = ProtobufCodec.decode_bytes(raw_back)
+        back_rows = graph_back.bypass_state.rows
+        if back_rows:
+            click.echo(f"  ✓ Bypass confirmed on device ({sum(len(c) for c in back_rows.values())} blocks, "
+                       f"{len(back_rows)} rows)")
+            click.echo(f"  Scene labels on device: {graph_back.scene_labels}")
+            click.echo(f"  Scene colors on device: {graph_back.scene_colors}")
+        else:
+            click.echo("  ✗ No bypass state on device — QC may have stripped scene data.")
+            click.echo("  Run: qc read   (to see what the device actually stored)")
+    except Exception as exc:
+        click.echo(f"  Readback failed: {exc}")
 
 
 @main.command()

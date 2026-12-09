@@ -267,11 +267,11 @@ class TestBlockPlannerStompAssignments:
     def test_stomp_assignments_created(self):
         """stomp_assignments list has exactly 2 entries with correct stomp_index (Test 8)."""
         catalog = MockCatalog(valid_hashes=VALID_HASHES)
-        # Two stomp_groups: stomp 0 -> amp (column 0), stomp 1 -> fx (column 2)
+        # Two stomp_groups: stomp 0 -> amp (column 3 in spaced layout), stomp 1 -> fx (column 6)
         effects = [EffectSpec(block_hash=FX_HASH, category="delay", position="post")]
         stomps = [
             StompGroup(stomp_index=0, block_slot="amp"),
-            StompGroup(stomp_index=1, block_slot=2),  # int column
+            StompGroup(stomp_index=1, block_slot=6),  # post_start col
         ]
         spec = _make_valid_spec(effects=effects, stomp_groups=stomps)
         planner = BlockPlanner(catalog)
