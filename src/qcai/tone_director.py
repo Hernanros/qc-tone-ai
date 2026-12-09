@@ -88,27 +88,22 @@ class ToneDirector:
             "Call the generate_tone_spec tool with a complete ToneSpec.\n"
             "\nRULES:\n"
             "- name: Short creative preset name, 1-3 words, max 20 chars. "
-            "Based on the TONE CHARACTER, not the description literal. "
+            "Based on the TONE CHARACTER. "
             "Good: 'Plini Clean', 'SRV Crunch', 'Shimmer Lead', 'Funk Strat'. "
             "Bad: 'AI Preset', 'Warm Fender Style Clean With Spring Reverb'.\n"
-            "- amp_hash: pick a hash from the AMP section below (category=amp).\n"
-            "- cab_hash: pick a hash from the CAB section below (category=cab).\n"
-            "- effects: REQUIRED. Build a full signal chain — include 2-6 effects that suit the tone. "
-            "Pre-amp blocks (column 0-3): drive/overdrive/fuzz, wah, compressor, EQ, noise gate. "
-            "Post-amp blocks (column 5-8): modulation (chorus/tremolo/vibrato/phaser/flanger), "
+            "- amp_hash: pick a hash from the ### AMP section below.\n"
+            "- cab_hash: pick a hash from the ### CAB section below.\n"
+            "- effects: Array of effect blocks. The amp occupies column 0 and cab column 1. "
+            "Effects must use columns 2-9 only (never 0 or 1). "
+            "Pre-amp (columns 2-3): drive, overdrive, fuzz, compressor, noise gate, EQ, wah. "
+            "Post-amp (columns 4-9): modulation (chorus, tremolo, phaser, flanger, vibrato), "
             "delay, reverb, pitch/shimmer. "
-            "Signal routing: use column 4 for the amp, columns 0-3 for pre-amp effects, "
-            "columns 5-8 for post-amp effects. "
-            "ALWAYS include at least reverb. Add drive/OD for crunch/lead tones. "
-            "Add delay for ambient/progressive tones. Add modulation for clean/shimmer tones. "
-            "Each effect: block_hash (integer from catalog), category (string), column (integer). "
-            "Do NOT put strings as block_hash.\n"
+            "Pick hashes from the matching category section below (### DRIVE, ### REVERB, etc.). "
+            "Use ONLY hashes that appear in the catalog.\n"
             "- scene_config: exactly 8 SceneSpec objects (scenes A-H). "
-            "Name them meaningfully based on the tone. "
-            "Good scene names: 'Verse Clean', 'Chorus Lead', 'Solo Boost', 'Ambient Swell', "
-            "'Clean', 'Crunch', 'Lead', 'Full Wet'. "
-            "Vary bypass_states between scenes: some effects on, some off. "
-            "Example: Verse=reverb only, Chorus=reverb+delay, Lead=drive+reverb+delay.\n"
+            "Name them meaningfully: 'Verse Clean', 'Chorus Lead', 'Solo Boost', "
+            "'Ambient', 'Crunch', 'Lead', 'Full Wet', 'Dry'. "
+            "Vary bypass_states: different effects on/off per scene.\n"
             "- Use ONLY hashes that appear in the catalog below."
         )
         # Group catalog by category so amps/cabs are easy to find
@@ -136,6 +131,14 @@ class ToneDirector:
             lines.append("")
         return "\n".join(lines)
 
+    _EFFECTS_DEMAND = (
+        "\n\nCRITICAL — effects[] MUST contain at least 2 blocks. "
+        "ALWAYS include reverb (column 5-7) and at least one of: "
+        "delay (column 4-6), chorus/modulation (column 4-5), or drive/overdrive (column 2-3). "
+        "Pick hashes from the matching ### REVERB / ### DELAY / ### MODULATION / ### DRIVE "
+        "sections in the catalog. Leave params[] empty to use defaults."
+    )
+
     def _build_user_message(self, prompt: str, artist_profile) -> str:
         """Build user message, optionally enriched with artist profile context.
 
@@ -147,15 +150,16 @@ class ToneDirector:
             artist_profile: Optional ArtistProfile dataclass instance, or None.
 
         Returns:
-            User message string.
+            User message string with mandatory effects demand appended.
         """
         if artist_profile is None:
-            return prompt
+            return prompt + self._EFFECTS_DEMAND
         return (
             f"{prompt}\n\n"
             f"Artist reference: {artist_profile.name}\n"
             f"Signature gear: {', '.join(artist_profile.signature_gear)}\n"
             f"Typical tones: {', '.join(artist_profile.typical_tones)}"
+            + self._EFFECTS_DEMAND
         )
 
     def _single_attempt(
@@ -189,11 +193,18 @@ class ToneDirector:
 
         # Structured feedback on retry: tell the model what went wrong (T-03-08)
         if prior_violations is not None:
+            effects_missing = any("effect" in v.lower() for v in prior_violations)
+            extra = (
+                " You MUST add at least 2 effects: pick one hash from ### REVERB "
+                "and one from ### DELAY or ### MODULATION. Use columns 5-7 for reverb, "
+                "4-6 for delay/modulation. Set params to []."
+                if effects_missing else ""
+            )
             feedback = (
                 "\n\n## Previous Attempt Validation Errors\n"
                 "The previous output failed structural validation:\n- "
                 + "\n- ".join(prior_violations)
-                + "\n\nRegenerate the ToneSpec correcting these issues."
+                + "\n\nRegenerate the ToneSpec correcting these issues." + extra
             )
             user_msg = user_msg + feedback
 
