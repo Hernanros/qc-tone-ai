@@ -313,11 +313,10 @@ def build(description: str, artist: str | None, state_file: str, slot_override: 
         click.echo("\nInterrupted — releasing USB session.", err=True)
         sys.exit(130)
     finally:
-        # Outer finally always releases the USB handle when a session was opened.
-        # Idempotent — safe to call even after partial connect or if never connected.
+        # Only close the USB session here — keep catalog open for the display
+        # and readback that run after this try/finally block.
         if session is not None:
             session.close()
-        catalog.close()
 
     # Mark slot used ONLY after write_preset succeeds (T-03-13).
     # Runs after the outer try/finally — not reached on any error or Ctrl+C path.
@@ -379,27 +378,33 @@ def build(description: str, artist: str | None, state_file: str, slot_override: 
         click.echo("On your QC: press SCENES (bottom-right footswitch row) to enter Scene Mode,")
         click.echo("then stomp A–H to switch scenes.")
 
-    # Line 6: Read back from device and confirm bypass survived the write
+    # Line 6: Read back from device and confirm bypass survived the write.
+    # write_preset() navigates to the slot and leaves it active, so
+    # read_current_preset() on a fresh session reads exactly what we pushed.
     click.echo("")
     click.echo("Verifying bypass on device…")
+    verify_session = None
     try:
         verify_session = SessionManager()
         verify_session.connect()
-        raw_back = verify_session.recall_preset(slot)
-        verify_session.close()
+        raw_back = verify_session.read_current_preset()
         from qcai.codec import ProtobufCodec
-        graph_back = ProtobufCodec.decode_bytes(raw_back)
+        graph_back = ProtobufCodec.decode(raw_back)
         back_rows = graph_back.bypass_state.rows
         if back_rows:
-            click.echo(f"  ✓ Bypass confirmed on device ({sum(len(c) for c in back_rows.values())} blocks, "
-                       f"{len(back_rows)} rows)")
-            click.echo(f"  Scene labels on device: {graph_back.scene_labels}")
-            click.echo(f"  Scene colors on device: {graph_back.scene_colors}")
+            n_blocks = sum(len(c) for c in back_rows.values())
+            click.echo(f"  ✓ Bypass confirmed on device ({n_blocks} blocks)")
+            click.echo(f"  Scene labels: {graph_back.scene_labels}")
+            click.echo(f"  Scene colors: {graph_back.scene_colors}")
         else:
-            click.echo("  ✗ No bypass state on device — QC may have stripped scene data.")
-            click.echo("  Run: qc read   (to see what the device actually stored)")
+            click.echo("  ✗ No bypass state on device — QC stripped scene data.")
+            click.echo("    Try: qc read   (to inspect what the QC actually stored)")
     except Exception as exc:
-        click.echo(f"  Readback failed: {exc}")
+        click.echo(f"  Readback skipped: {exc}")
+    finally:
+        if verify_session is not None:
+            verify_session.close()
+        catalog.close()
 
 
 @main.command()
