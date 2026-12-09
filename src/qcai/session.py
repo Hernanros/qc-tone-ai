@@ -692,27 +692,18 @@ class SessionManager:
                 time.sleep(0.03)
         logger.debug("SessionManager: SceneLabel messages sent for %d scenes", graph.scene_labels.count("") and 0 or len([s for s in graph.scene_labels if s]))
 
-        # Step 5: send dedicated SceneColor messages.
-        for i, color in enumerate(graph.scene_colors[:8]):
-            if color:
-                cmsg = pa.SceneColorMessage(action=_ACTION_UPDATE)
-                cmsg.index = i
-                cmsg.color = color
-                self._send_message(_MSG_SCENE_COLOR, cmsg)
-                time.sleep(0.03)
-        logger.debug("SessionManager: SceneColor messages sent")
+        # Note: SceneColorMessage is intentionally NOT sent here.
+        # Sending SceneColorMessage(color=1..8) overrides the QC's ARGB palette
+        # conversion with tiny near-black values, turning off footswitch LEDs.
+        # BinaryPreset.scene_colors=[1..8] in the GridMessage is enough — the
+        # device converts palette indices to proper ARGB for the LED display.
 
-        # Step 6: switch the grid into Scene Mode before saving so the preset
-        # loads in Scene Mode when recalled. Mode 1 = Scene (0 = Stomp default).
-        # The QC remembers which mode was active at save time.
-        _MSG_MODE = pa.CortexMessageType.Mode  # 14
-        mode_msg = pa.ModeMessage(action=_ACTION_UPDATE)
-        mode_msg.mode = 1  # 1 = Scene Mode
-        self._send_message(_MSG_MODE, mode_msg)
-        time.sleep(0.1)
-        logger.debug("SessionManager: ModeMessage(mode=1/Scene) sent")
+        # Note: ModeMessage is intentionally NOT sent here.
+        # ModeMessage(mode=1) activates Gig View (not Scene Mode), which crashes
+        # Cortex Control. Scene Mode activates automatically on the QC when a
+        # preset has scene labels, scene colors, and per-block bypass state.
 
-        # Step 7: persist the grid to the target slot
+        # Step 5: persist the grid to the target slot
         self.save_to_slot(graph.name, slot)
 
     def close(self) -> None:

@@ -101,6 +101,16 @@ class BlockCatalog:
             except sqlite3.OperationalError:
                 pass  # column already exists
 
+        # Migrate existing databases: add `available` column and mark blocks
+        # from unowned archetype plugins as unavailable so the LLM never picks them.
+        try:
+            self._conn.execute(
+                "ALTER TABLE blocks ADD COLUMN available INTEGER NOT NULL DEFAULT 1"
+            )
+        except sqlite3.OperationalError:
+            pass  # column already exists
+        self._apply_availability_flags()
+
         self._conn.execute("""
             CREATE TABLE IF NOT EXISTS block_params (
                 id           INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -135,6 +145,28 @@ class BlockCatalog:
 
         self._conn.commit()
         logger.debug("BlockCatalog: schema ready")
+
+    # Archetype plugins NOT owned by the user. Blocks whose names start with
+    # these prefixes are marked available=0 so they are never selected by the LLM.
+    # Owned archetypes (Plini, Cory Wong, Tim Henson, John Mayer) are excluded.
+    _UNOWNED_ARCHETYPE_PREFIXES = (
+        "Rabea ",
+        "Nolly ",
+        "Misha ",
+        "Petrucci ",
+        "Gojira ",
+        "Victor Squid",
+    )
+
+    def _apply_availability_flags(self) -> None:
+        """Mark blocks from unowned archetypes as available=0. Idempotent."""
+        assert self._conn is not None
+        for prefix in self._UNOWNED_ARCHETYPE_PREFIXES:
+            self._conn.execute(
+                "UPDATE blocks SET available = 0 WHERE name LIKE ? AND available != 0",
+                (prefix + "%",),
+            )
+        self._conn.commit()
 
     # ------------------------------------------------------------------
     # Seeding
@@ -364,7 +396,7 @@ class BlockCatalog:
         """
         assert self._conn is not None
         rows = self._conn.execute(
-            "SELECT * FROM blocks WHERE category = ? ORDER BY name",
+            "SELECT * FROM blocks WHERE category = ? AND available = 1 ORDER BY name",
             (category,),
         ).fetchall()
         return [self._entry_with_params(r) for r in rows]
@@ -383,7 +415,7 @@ class BlockCatalog:
         rows = self._conn.execute(
             "SELECT b.* FROM blocks b "
             "JOIN blocks_fts f ON b.block_hash = f.rowid "
-            "WHERE blocks_fts MATCH ?",
+            "WHERE blocks_fts MATCH ? AND b.available = 1",
             (query,),
         ).fetchall()
         return [self._entry_with_params(r) for r in rows]

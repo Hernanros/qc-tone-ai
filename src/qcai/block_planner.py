@@ -296,14 +296,15 @@ class BlockPlanner:
 
         from qcai.models import SceneBypassState
         bstate = SceneBypassState()
-        ALWAYS_ON = [False] * 8  # never bypassed
 
-        # Amp and cab: always active in all 8 scenes
-        bstate.rows.setdefault(0, {})[amp_block.column] = list(ALWAYS_ON)
-        bstate.rows[0][cab_block.column] = list(ALWAYS_ON)
+        # Amp and cab are intentionally NOT added to bypass_state.
+        # A block with no bypass entry is always ON by default — no lock icon.
+        # Adding ALWAYS_ON entries puts them under scene-mode lock, making the
+        # amp appear disabled in the UI even though it's technically active.
 
         reverb_seen = False
         delay_seen = False
+        bstate.rows.setdefault(0, {})
         for block in pre_blocks:
             bstate.rows[0][block.column] = list(PRE_BYPASS)
         for effect, block in zip(post_effects, post_blocks):
