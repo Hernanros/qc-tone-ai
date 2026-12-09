@@ -48,9 +48,9 @@ class BlockPlanner:
         """
         self.catalog = block_catalog
 
-    # Guaranteed minimum effects when LLM omits them: 1 pre-amp + 2 post-amp
-    _DEFAULT_PRE_CATEGORIES = ["drive", "overdrive", "distortion", "compressor"]
-    _DEFAULT_POST_CATEGORIES = [["reverb", "room"], ["delay", "echo"]]
+    # Exact catalog category names (from BlockCatalog.list_categories() on live DB)
+    _DEFAULT_PRE_CATEGORIES = ["drive", "compressor", "wah", "eq"]
+    _DEFAULT_POST_CATEGORIES = [["reverb"], ["delay"]]
 
     # 8 distinct scene colors (ARGB uint32 used by QC to identify configured scenes)
     _SCENE_COLORS = [
@@ -64,12 +64,58 @@ class BlockPlanner:
         0xFFFFFFFF,  # H: white
     ]
 
+    # Map LLM-generated common names to actual catalog category strings.
+    # Catalog categories: amp, bass-amp, bass-drive, cab, capture, compressor,
+    # delay, drive, eq, filter, modulation, pitch, reverb, wah, (and routing/util)
+    _CATEGORY_ALIASES: dict[str, str] = {
+        # drive variants
+        "overdrive": "drive",
+        "od": "drive",
+        "distortion": "drive",
+        "dist": "drive",
+        "fuzz": "drive",
+        "boost": "drive",
+        "preamp": "drive",
+        "gain": "drive",
+        # modulation variants
+        "chorus": "modulation",
+        "flanger": "modulation",
+        "phaser": "modulation",
+        "tremolo": "modulation",
+        "vibrato": "modulation",
+        "mod": "modulation",
+        # pitch variants
+        "shimmer": "pitch",
+        "octave": "pitch",
+        "harmonizer": "pitch",
+        "detune": "pitch",
+        # reverb variants
+        "room": "reverb",
+        "hall": "reverb",
+        "spring": "reverb",
+        "plate": "reverb",
+        "shimmer reverb": "reverb",
+        # delay variants
+        "echo": "delay",
+        "tape delay": "delay",
+        "ping pong": "delay",
+        # gate/noise
+        "noise gate": "inputgatecontrol",
+        "gate": "inputgatecontrol",
+        "noise": "inputgatecontrol",
+    }
+
+    def _canonical_category(self, raw: str) -> str:
+        """Normalize an LLM category name to the nearest catalog category."""
+        clean = raw.lower().strip()
+        return self._CATEGORY_ALIASES.get(clean, clean)
+
     def _resolve_effect_hashes(self, spec: ToneSpec) -> None:
         """Resolve effect category names to block hashes from catalog.
 
         Any EffectSpec with block_hash==0 (LLM-specified by category name only)
-        gets its hash resolved by catalog.lookup_by_category(). Effects whose
-        category has no catalog match are removed from spec.effects.
+        gets its hash resolved via canonical category → catalog.lookup_by_category().
+        Effects whose category has no catalog match are removed (auto-fill compensates).
         Modifies spec.effects in place.
         """
         resolved = []
@@ -77,25 +123,26 @@ class BlockPlanner:
             if effect.block_hash != 0:
                 resolved.append(effect)
                 continue
-            cat = effect.category.lower().strip()
+            cat = self._canonical_category(effect.category)
+            effect.category = cat  # normalize for downstream bypass pattern matching
             entries = self.catalog.lookup_by_category(cat)
             if entries:
                 effect.block_hash = entries[0].block_hash
                 resolved.append(effect)
-            # else: unknown category — silently drop so auto-fill can compensate
+            # else: unknown/routing category — drop silently
         spec.effects[:] = resolved
 
     def _fill_default_effects(self, spec: ToneSpec) -> None:
         """Ensure at least 1 pre-amp and 2 post-amp effects exist.
 
-        Called after _resolve_effect_hashes(). Adds missing effect types
-        from catalog. Modifies spec.effects in place.
+        Called after _resolve_effect_hashes(). Adds missing essentials from
+        catalog using exact category names. Modifies spec.effects in place.
         """
         from qcai.tone_spec import EffectSpec
-        existing_cats = {e.category.lower() for e in spec.effects}
+        existing_cats = {e.category for e in spec.effects}
         has_pre = any(e.position == "pre" for e in spec.effects)
 
-        # Guarantee 1 pre-amp effect
+        # Guarantee 1 pre-amp (drive first, then compressor fallback)
         if not has_pre:
             for cat in self._DEFAULT_PRE_CATEGORIES:
                 entries = self.catalog.lookup_by_category(cat)
@@ -108,11 +155,11 @@ class BlockPlanner:
                     existing_cats.add(cat)
                     break
 
-        # Guarantee 2 post-amp effects (reverb + delay)
-        for candidates in self._DEFAULT_POST_CATEGORIES:
-            if any(c in existing_cats for c in candidates):
+        # Guarantee reverb and delay post-amp
+        for cat_group in self._DEFAULT_POST_CATEGORIES:
+            if any(c in existing_cats for c in cat_group):
                 continue
-            for cat in candidates:
+            for cat in cat_group:
                 entries = self.catalog.lookup_by_category(cat)
                 if entries:
                     spec.effects.append(EffectSpec(
