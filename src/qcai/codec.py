@@ -176,6 +176,16 @@ class ProtobufCodec:
                 )
             )
 
+        # --- Bypass state (per row, per col, per scene) ---
+        from qcai.models import SceneBypassState
+        bypass_state = SceneBypassState()
+        for bypass_msg in binary_preset.bypass:
+            row_key = bypass_msg.row
+            bypass_state.rows.setdefault(row_key, {})
+            for cb in bypass_msg.colBypass:
+                scene_bools = [sb.bypass for sb in cb.sceneBypass]
+                bypass_state.rows[row_key][cb.column] = scene_bools
+
         return PresetGraph(
             name=name,
             author_name=author_name,
@@ -203,6 +213,7 @@ class ProtobufCodec:
             zsk_7182_applied=zsk,
             side_chain_follow_exists=side_chain,
             hash=preset_hash,
+            bypass_state=bypass_state,
         )
 
     @staticmethod

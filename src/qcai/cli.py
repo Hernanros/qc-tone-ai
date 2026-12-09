@@ -124,6 +124,22 @@ def _format_preset(graph: PresetGraph) -> str:
         scene_parts.append(f"{chr(65 + i)}:{label if label else '—'}")
     lines.append("Scenes: " + "  ".join(scene_parts))
 
+    # Bypass map — show which blocks are off per scene
+    bypass_rows = graph.bypass_state.rows
+    if bypass_rows:
+        lines.append("")
+        lines.append("Bypass per scene (block columns that are OFF):")
+        for scene_idx in range(8):
+            scene_letter = chr(65 + scene_idx)
+            label = graph.scene_labels[scene_idx] if scene_idx < len(graph.scene_labels) else "?"
+            off_cols = []
+            for row_key, cols in sorted(bypass_rows.items()):
+                for col_key, bools in sorted(cols.items()):
+                    if scene_idx < len(bools) and bools[scene_idx]:
+                        off_cols.append(f"col{col_key}")
+            status = "OFF: " + ", ".join(off_cols) if off_cols else "all on"
+            lines.append(f"  {scene_letter} ({label}): {status}")
+
     # Stomps line — only if assignments present
     if graph.stomp_assignments:
         stomp_parts = []
@@ -330,9 +346,38 @@ def build(description: str, artist: str | None, state_file: str, slot_override: 
             block_names.append(f"0x{block.model_hash:08X}")
     click.echo(f"Signal chain: {', '.join(block_names)}")
 
-    # Line 4: Scene names from ToneSpec
+    # Line 4: Scene names + per-scene bypass summary
     scene_names = [scene.name for scene in spec.scene_config]
     click.echo(f"Scenes: {', '.join(scene_names)}")
+
+    # Line 5: What each scene does (bypass state summary)
+    bypass_rows = graph.bypass_state.rows
+    if bypass_rows:
+        click.echo("")
+        click.echo("Scene bypass map (what changes per scene):")
+        # Collect block names by column
+        col_names: dict[int, str] = {}
+        for chain in graph.chains:
+            for block in chain.blocks:
+                try:
+                    entry = catalog.lookup_by_hash(block.model_hash)
+                    col_names[block.column] = entry.name
+                except Exception:
+                    col_names[block.column] = f"col{block.column}"
+        # For each scene (0-7), list which blocks are bypassed (off)
+        for scene_idx in range(8):
+            scene_letter = chr(65 + scene_idx)
+            scene_name = scene_names[scene_idx] if scene_idx < len(scene_names) else "?"
+            off_blocks = []
+            for row_key, cols in sorted(bypass_rows.items()):
+                for col_key, bools in sorted(cols.items()):
+                    if scene_idx < len(bools) and bools[scene_idx]:
+                        off_blocks.append(col_names.get(col_key, f"col{col_key}"))
+            status = f"OFF: {', '.join(off_blocks)}" if off_blocks else "all blocks on"
+            click.echo(f"  {scene_letter} ({scene_name}): {status}")
+        click.echo("")
+        click.echo("On your QC: press SCENES (bottom-right of footswitches) to enter Scene Mode,")
+        click.echo("then stomp A-H to switch scenes.")
 
 
 @main.command()
