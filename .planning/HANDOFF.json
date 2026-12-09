@@ -1,52 +1,41 @@
 {
   "version": "1.0",
-  "timestamp": "2026-12-08T13:45:14Z",
+  "timestamp": "2026-12-09T12:19:16.084Z",
   "phase": "5",
   "phase_name": "CLI & Integration",
   "phase_dir": ".planning/phases/05-cli-integration",
-  "plan": null,
-  "task": null,
-  "total_tasks": null,
+  "plan": "05-03",
+  "task": 1,
+  "total_tasks": 2,
   "status": "paused",
   "completed_tasks": [
-    {"id": 1, "name": "Phase 1: Protocol Foundation", "status": "done"},
-    {"id": 2, "name": "Phase 2: Knowledge Base", "status": "done"},
-    {"id": 3, "name": "Phase 3: AI Generation", "status": "done"},
-    {"id": 4, "name": "Phase 4: Cortex Cloud", "status": "done", "commit": "ed7789c"}
+    {"id": 1, "name": "Phase 5 Plan 05-01: read_live_grid + SIGINT-safe build + Rich progress", "status": "done", "commit": "1c2d75e"},
+    {"id": 2, "name": "Phase 5 Plan 05-02: SIGINT-safe read/push/search/download", "status": "done", "commit": "3b1e0d4"},
+    {"id": 3, "name": "Phase 5 Plan 05-03 Task 1: write hardware test file", "status": "in_progress", "progress": "Background agent a7e79264464731a30 running in worktree .claude/worktrees/agent-a7e79264464731a30 — still writing tests/hardware/test_cli_hw.py"}
   ],
   "remaining_tasks": [
-    {"id": 5, "name": "Phase 5: CLI & Integration", "status": "not_started"}
+    {"id": 4, "name": "05-03 Task 1 completion: merge worktree after agent returns", "status": "not_started"},
+    {"id": 5, "name": "05-03 Task 2: manual hardware verification of all 5 success criteria (requires live QC device)", "status": "not_started"}
   ],
   "blockers": [],
-  "human_actions_pending": [],
-  "decisions": [
+  "human_actions_pending": [
     {
-      "decision": "qc push requires explicit --slot N; no default",
-      "rationale": "Slot 0 is live user slot — silent overwrite would destroy presets",
-      "phase": "4"
+      "action": "Connect QC device, quit Cortex Control, run QCAI_HW_TEST=1 uv run pytest tests/hardware/test_cli_hw.py -v",
+      "context": "05-03 Task 1 adds the subprocess SIGINT test file. After merging the worktree, the automated HW test must pass before manual verification.",
+      "blocking": true
     },
     {
-      "decision": "qc push refuses occupied slots (SlotOccupiedError)",
-      "rationale": "Only write to empty slots; guard implemented in write_preset via read_live_grid() after navigate_to_slot()",
-      "phase": "4"
-    },
-    {
-      "decision": "qc download queues WiFi sync, no local binary saved",
-      "rationale": "Cortex Cloud has no binary download URL (Critical Finding 3, verified 2026-12-08). Download button POSTs to api/v1/user/downloaded_products/{id}; device syncs via WiFi to Downloads bank",
-      "phase": "4"
-    },
-    {
-      "decision": "qc download navigates to /cloud/discover/preset/view/{id}",
-      "rationale": "/cloud/preset/{id} is wrong URL; detail page only at discover path",
-      "phase": "4"
-    },
-    {
-      "decision": "expect_response with exact predicate + networkidle for SPA navigation",
-      "rationale": "React useEffect fires XHR after page load event; networkidle needed for button to render",
-      "phase": "4"
+      "action": "Manual verification: qc build, qc search, qc push, qc read, Ctrl+C teardown on live device",
+      "context": "05-03 Task 2 is the blocking human verification of all 5 Phase 5 success criteria.",
+      "blocking": true
     }
   ],
+  "decisions": [
+    {"decision": "read_live_grid() is a one-line alias for read_current_preset() in SessionManager at session.py:510", "rationale": "write_preset() called missing method — alias is simplest fix without changing protocol", "phase": "5"},
+    {"decision": "Outer try/except KeyboardInterrupt/finally session.close() wraps entire connect→work lifecycle", "rationale": "Ctrl+C during connect (~7s) left USB handle open; finally is idempotent via transport._device_ref guard", "phase": "5"},
+    {"decision": "Rich Progress spinner wraps generate+assemble only, BEFORE USB connect opens", "rationale": "Error messages from generation must appear outside spinner context (Pitfall 3); transient=True cleans up on exit", "phase": "5"}
+  ],
   "uncommitted_files": [".env", ".planning/config.json", ".planning/phases/01-protocol-foundation/01-06-SUMMARY.md", "src/qcai/transport.py"],
-  "next_action": "Run /gsd:plan-phase 5 to plan Phase 5 (CLI & Integration)",
-  "context_notes": "Phase 4 fully complete and hardware-gate verified. All 220 tests passing. The only uncommitted files are pre-existing untracked/modified files from earlier phases, not from Phase 4 work."
+  "next_action": "Check if background agent a7e79264464731a30 completed (git log --all --grep=05-03 or ls .planning/phases/05-cli-integration/05-03-SUMMARY.md). If done: merge worktree (.claude/worktrees/agent-a7e79264464731a30), run uv run pytest -q --ignore=tests/hardware. Then connect QC device and run hardware gate.",
+  "context_notes": "Phase 5 is 2/3 plans complete (05-01 + 05-02 merged, 239 tests green). The 4 uncommitted files in git status are pre-existing from earlier phases, NOT from phase 5 work. Only tests/hardware/test_cli_hw.py is new Phase 5 work (being written by background agent). After hardware gate passes, need to run code review gate and phase verifier to close out Phase 5."
 }
