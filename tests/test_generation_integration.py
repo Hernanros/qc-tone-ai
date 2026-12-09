@@ -241,19 +241,17 @@ class TestBuildErrorHandling:
     # Test 7: NoAvailableSlotError → non-zero exit, stderr contains D-10 message
     # ---------------------------------------------------------------------------
 
-    def test_no_available_slot_auto_evicts_and_continues(self, tmp_path):
-        """Test 7: NoAvailableSlotError triggers auto-evict; oldest slot deleted and reused."""
-        evicted_slot = 240  # oldest AI slot
+    def test_no_available_slot_resets_state_and_continues(self, tmp_path):
+        """Test 7: NoAvailableSlotError resets state file and retries from Bank 31A."""
         exc = NoAvailableSlotError()
-        # evict_oldest() is called on the mock bank manager and returns evicted_slot
+        # First call raises; after reset_state() the second call returns 240
         exit_code, stdout, stderr, mock_write, mock_bank = _invoke_build(
             None, tmp_path, "warm overdriven blues",
-            slot_side_effect=exc,
-            mock_slot=evicted_slot,
+            slot_side_effect=[exc, 240],  # list: raise first, return 240 second
+            mock_slot=240,
         )
-        # With auto-evict the build should succeed (exit 0) and write IS called
-        # (evict_oldest returns a MagicMock slot which the mock session accepts)
-        assert "recycling oldest slot" in stderr.lower() or exit_code == 0
+        mock_bank.reset_state.assert_called_once()
+        assert exit_code == 0
 
 
 # ---------------------------------------------------------------------------

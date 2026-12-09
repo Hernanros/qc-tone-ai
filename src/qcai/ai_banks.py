@@ -172,6 +172,17 @@ class AIBankManager:
         """Return True if this slot is already tracked as used by us."""
         return str(slot) in self._state["used_slots"]
 
+    def reset_state(self) -> None:
+        """Clear all tracked slot usage and persist the empty state.
+
+        Call when next_available_slot() raises NoAvailableSlotError but the
+        device may have free slots (e.g., user deleted presets in Cortex Control).
+        The SlotOccupiedError guard in write_preset protects against overwriting
+        real device presets — this only resets our local tracking.
+        """
+        self._state = {"used_slots": {}}
+        self._save_state()
+
     def evict_oldest(self) -> int:
         """Remove the oldest tracked slot from state and return its index.
 

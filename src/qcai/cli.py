@@ -279,50 +279,52 @@ def build(description: str, artist: str | None, state_file: str, slot_override: 
             try:
                 slot = bank_mgr.next_available_slot()
             except NoAvailableSlotError:
-                # All 16 AI slots are tracked as used. Connect to the device,
-                # delete the oldest AI preset from it, then reuse that slot.
-                click.echo("All AI preset slots full — recycling oldest slot…", err=True)
-                session = SessionManager()
-                try:
-                    session.connect()
-                except (DeviceConflictError, DeviceNotFoundError, DeviceLostError, TimeoutError) as exc:
-                    click.echo(str(exc), err=True)
-                    sys.exit(1)
-                evicted = bank_mgr.evict_oldest()
-                try:
-                    session.delete_preset(evicted)
-                    click.echo(f"Deleted oldest AI preset from slot {evicted}.", err=True)
-                except Exception as exc:
-                    click.echo(f"Warning: could not delete slot {evicted} from device: {exc}", err=True)
-                slot = evicted
+                # State file thinks all 16 slots are used, but the device may have
+                # free slots (user deleted presets via Cortex Control). Reset
+                # local tracking and start over from Bank 31A. The SlotOccupiedError
+                # guard in write_preset protects against overwriting real presets.
+                click.echo("Slot tracking reset — restarting from Bank 31A.", err=True)
+                bank_mgr.reset_state()
+                slot = bank_mgr.next_available_slot()
 
-        # Step 8: Connect USB session (if not already connected during eviction)
-        if session is None:
-            session = SessionManager()
-            try:
-                session.connect()
-            except DeviceConflictError as exc:
-                click.echo(str(exc), err=True)
-                sys.exit(1)
-            except DeviceNotFoundError as exc:
-                click.echo(str(exc), err=True)
-                sys.exit(1)
-            except DeviceLostError:
-                click.echo("Device disconnected — reconnect your QC and retry.", err=True)
-                sys.exit(1)
-            except TimeoutError as exc:
-                click.echo(f"Device timeout during connect: {exc}", err=True)
-                sys.exit(1)
-
-        # Step 9: Write preset to device
+        # Step 8: Connect USB session
+        session = SessionManager()
         try:
-            session.write_preset(graph, slot=slot)
-        except SlotOccupiedError as exc:
+            session.connect()
+        except DeviceConflictError as exc:
             click.echo(str(exc), err=True)
             sys.exit(1)
-        except (DeviceLostError, ValueError, TimeoutError) as exc:
+        except DeviceNotFoundError as exc:
             click.echo(str(exc), err=True)
             sys.exit(1)
+        except DeviceLostError:
+            click.echo("Device disconnected — reconnect your QC and retry.", err=True)
+            sys.exit(1)
+        except TimeoutError as exc:
+            click.echo(f"Device timeout during connect: {exc}", err=True)
+            sys.exit(1)
+
+        # Step 9: Write preset to device. If the slot is physically occupied on
+        # the device (preset exists despite our state saying it's free), advance
+        # to the next tracked-free slot and retry — up to 16 attempts.
+        for _attempt in range(16):
+            try:
+                session.write_preset(graph, slot=slot)
+                break
+            except SlotOccupiedError:
+                bank_mgr.mark_used(slot, "<occupied>")
+                try:
+                    slot = bank_mgr.next_available_slot()
+                except NoAvailableSlotError:
+                    click.echo(
+                        "All 16 AI preset slots are occupied on the device. "
+                        "Delete an AI preset in Cortex Control to free a slot.",
+                        err=True,
+                    )
+                    sys.exit(1)
+            except (DeviceLostError, ValueError, TimeoutError) as exc:
+                click.echo(str(exc), err=True)
+                sys.exit(1)
 
     except KeyboardInterrupt:
         click.echo("\nInterrupted — releasing USB session.", err=True)
