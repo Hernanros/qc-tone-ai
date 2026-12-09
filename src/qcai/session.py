@@ -650,11 +650,13 @@ class SessionManager:
                 f"'{current.name}' — choose an empty slot."
             )
 
-        # Step 2: send each block as a separate sparse GridMessage.
-        # Confirmed from pyquadcortex source: the device processes blocks by (row, column)
-        # key — only ONE block per GridMessage, sending just chain.row + model.column +
-        # model.hash. A full-preset wholesale GridMessage only applies the first block.
+        # Step 2: send each block as a sparse GridMessage — one message per block.
+        # Include bypass state for that block in the same message so the QC
+        # stores them together. The bypass field in BinaryPreset is per (row,col),
+        # so we embed a single Bypass→ColBypass entry alongside the block hash.
+        bypass_map = graph.bypass_state.rows  # {row: {col: [8 bools]}}
         for chain in graph.chains:
+            row_bypass = bypass_map.get(chain.row, {})
             for block in chain.blocks:
                 msg = pa.GridMessage(action=_ACTION_UPDATE)
                 chain_proto = msg.preset.chains.add()
@@ -662,23 +664,22 @@ class SessionManager:
                 model_proto = chain_proto.models.add()
                 model_proto.column = block.column
                 model_proto.hash = block.model_hash
+
+                # Attach per-scene bypass for this column if we have it
+                scene_bools = row_bypass.get(block.column)
+                if scene_bools:
+                    bp_msg = msg.preset.bypass.add()
+                    bp_msg.row = chain.row
+                    cb = bp_msg.colBypass.add()
+                    cb.column = block.column
+                    cb.sceneMode = True
+                    for bypassed in scene_bools:
+                        sb = cb.sceneBypass.add()
+                        sb.bypass = bypassed
+
                 self._send_message(pa.CortexMessageType.Grid, msg)
                 time.sleep(0.1)
-        logger.debug("SessionManager: grid blocks written for preset=%r slot=%d", graph.name, slot)
-
-        # Step 3: load full preset data via RecallPreset UPDATE to push bypass state,
-        # scene configuration, and other metadata that sparse GridMessages don't carry.
-        # RecallPreset UPDATE is distinct from GridMessage — it loads a complete preset
-        # onto the grid including all BinaryPreset fields (bypass, scene_labels, etc.).
-        from qcai.codec import ProtobufCodec
-        from qcai.proto import Preset_pb2
-        full_bp = Preset_pb2.BinaryPreset()
-        full_bp.ParseFromString(ProtobufCodec.encode(graph))
-        recall_update = pa.RecallPresetMessage(action=_ACTION_UPDATE)
-        recall_update.preset.CopyFrom(full_bp)
-        self._send_message(_MSG_RECALL_PRESET, recall_update)
-        time.sleep(0.3)
-        logger.debug("SessionManager: RecallPreset UPDATE sent with full preset data")
+        logger.debug("SessionManager: grid blocks + bypass written for preset=%r slot=%d", graph.name, slot)
 
         # Step 4: send dedicated SceneLabel messages — the QC uses these to persist
         # scene names, separate from BinaryPreset.scene_labels in the grid state.
