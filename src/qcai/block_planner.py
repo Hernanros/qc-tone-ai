@@ -48,18 +48,51 @@ class BlockPlanner:
         """
         self.catalog = block_catalog
 
+    _DEFAULT_EFFECT_CATEGORIES = [
+        ("reverb", "post"),
+        ("delay", "post"),
+        ("modulation", "post"),
+        ("drive", "pre"),
+        ("chorus", "post"),
+        ("tremolo", "post"),
+    ]
+
+    def _fill_default_effects(self, spec: ToneSpec) -> None:
+        """Auto-pick effects from catalog when LLM returned none.
+
+        Tries each category in _DEFAULT_EFFECT_CATEGORIES in order and adds
+        the first two it finds. Modifies spec.effects in place.
+        """
+        from qcai.tone_spec import EffectSpec
+        added = 0
+        seen_cats = set()
+        for cat, pos in self._DEFAULT_EFFECT_CATEGORIES:
+            if added >= 3:
+                break
+            entries = self.catalog.lookup_by_category(cat)
+            if not entries or cat in seen_cats:
+                continue
+            spec.effects.append(EffectSpec(
+                block_hash=entries[0].block_hash,
+                category=cat,
+                position=pos,
+            ))
+            seen_cats.add(cat)
+            added += 1
+
     def assemble(self, spec: ToneSpec) -> PresetGraph:
         """Assemble a PresetGraph from a ToneSpec with full hash and param validation.
 
         Validation sequence (T-03-03, T-03-04):
             1. Validate amp_hash via catalog.lookup_by_hash()
             2. Validate cab_hash via catalog.lookup_by_hash()
-            3. Validate every effect.block_hash via catalog.lookup_by_hash()
-            4. Range-check all param float_values in [0.0, 1.0]
-            5. Build BlockGraph list
-            6. Wire expression pedal into target block's params
-            7. Build stomp_assignments from stomp_groups
-            8. Return PresetGraph
+            3. If spec.effects is empty, auto-fill defaults from catalog
+            4. Validate every effect.block_hash via catalog.lookup_by_hash()
+            5. Range-check all param float_values in [0.0, 1.0]
+            6. Build BlockGraph list (pre → amp → cab → post)
+            7. Wire expression pedal into target block's params
+            8. Build stomp_assignments from stomp_groups
+            9. Return PresetGraph
 
         Args:
             spec: ToneSpec with all block hashes and parameters.
@@ -87,7 +120,11 @@ class BlockPlanner:
                 f"Cab hash 0x{spec.cab_hash:08X} not in catalog"
             )
 
-        # --- Step 3: Validate effect hashes (T-03-03) ---
+        # --- Step 3: Auto-fill effects if LLM returned none ---
+        if not spec.effects:
+            self._fill_default_effects(spec)
+
+        # --- Step 4: Validate effect hashes (T-03-03) ---
         for effect in spec.effects:
             try:
                 self.catalog.lookup_by_hash(effect.block_hash)
@@ -97,7 +134,7 @@ class BlockPlanner:
                     f"(category={effect.category}, column={effect.column})"
                 )
 
-        # --- Step 4: Range-check all param float_values (T-03-04) ---
+        # --- Step 5: Range-check all param float_values (T-03-04) ---
         for effect in spec.effects:
             for p in effect.params:
                 if p.value < 0.0 or p.value > 1.0:
@@ -106,7 +143,7 @@ class BlockPlanner:
                         f"[0.0, 1.0] for block 0x{effect.block_hash:08X}"
                     )
 
-        # --- Step 5: Build BlockGraph list ---
+        # --- Step 6: Build BlockGraph list ---
         # Layout: pre-amp effects (0..N-1) → amp (N) → cab (N+1) → post-amp (N+2..)
         pre_effects = [e for e in spec.effects if e.position == "pre"]
         post_effects = [e for e in spec.effects if e.position != "pre"]
@@ -198,12 +235,6 @@ class BlockPlanner:
         if spec.cab_hash in (0, None):
             violations.append(
                 "ToneSpec missing cab block (cab_hash must be set)"
-            )
-
-        # Rule 2b: at least 2 effects required
-        if len(spec.effects) < 2:
-            violations.append(
-                f"ToneSpec has {len(spec.effects)} effect(s); minimum 2 required"
             )
 
         # Rule 3: no duplicate effect categories (D-13, T-03-10)

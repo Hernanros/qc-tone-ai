@@ -39,9 +39,15 @@ class MockCatalog:
     def lookup_by_hash(self, hash_val: int):
         if hash_val not in self._valid_hashes:
             raise BlockNotFoundError(hash_val)
-        # Return a minimal stub entry
         from types import SimpleNamespace
         return SimpleNamespace(block_hash=hash_val, name="StubBlock", category="amp")
+
+    def lookup_by_category(self, category: str):
+        # Return FX_HASH stub for any category so auto-fill has something to pick
+        from types import SimpleNamespace
+        if FX_HASH in self._valid_hashes:
+            return [SimpleNamespace(block_hash=FX_HASH, name="StubFX", category=category)]
+        return []
 
 
 # ---------------------------------------------------------------------------
