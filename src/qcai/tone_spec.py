@@ -271,7 +271,15 @@ def build_tone_spec_schema() -> dict:
             "effects": {
                 "type": "array",
                 "items": effect_spec_schema,
-                "description": "List of effect blocks in signal chain order.",
+                "minItems": 2,
+                "description": (
+                    "Signal chain effects — REQUIRED, minimum 2. "
+                    "ALWAYS include at least reverb. Add drive/OD for crunch/lead tones, "
+                    "delay for ambient/progressive, modulation (chorus/tremolo/phaser) for clean/shimmer. "
+                    "Pre-amp (column 0-3): drive, fuzz, wah, compressor, EQ. "
+                    "Post-amp (column 5-8): modulation, delay, reverb, pitch/shimmer. "
+                    "params: normalized 0.0-1.0 values, or omit to use defaults."
+                ),
             },
             "scene_config": {
                 "type": "array",

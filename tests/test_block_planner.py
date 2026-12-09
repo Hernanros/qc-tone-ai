@@ -284,10 +284,11 @@ class TestValidateStructure:
     """validate_structure() enforces D-13: amp, cab, no duplicate effect categories."""
 
     def test_valid_spec_returns_empty_violations(self):
-        """validate_structure returns [] for a spec with amp + cab + no duplicate categories (Test 1)."""
+        """validate_structure returns [] for a spec with amp + cab + 2+ effects, no duplicate categories (Test 1)."""
         catalog = MockCatalog(valid_hashes=VALID_HASHES)
         spec = _make_valid_spec(effects=[
             EffectSpec(block_hash=FX_HASH, category="Delay", column=2),
+            EffectSpec(block_hash=FX_HASH, category="Reverb", column=3),
         ])
         planner = BlockPlanner(catalog)
         violations = planner.validate_structure(spec)

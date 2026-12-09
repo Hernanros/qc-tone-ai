@@ -210,6 +210,12 @@ class BlockPlanner:
                 "ToneSpec missing cab block (cab_hash must be set)"
             )
 
+        # Rule 2b: at least 2 effects required
+        if len(spec.effects) < 2:
+            violations.append(
+                f"ToneSpec has {len(spec.effects)} effect(s); minimum 2 required"
+            )
+
         # Rule 3: no duplicate effect categories (D-13, T-03-10)
         category_counts = collections.Counter(e.category for e in spec.effects)
         for cat, count in category_counts.items():
