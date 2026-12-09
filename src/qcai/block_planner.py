@@ -169,10 +169,46 @@ class BlockPlanner:
             preset_name = spec.tone_description[:32]
         else:
             preset_name = "AI Preset"
+
+        scene_labels = [s.name for s in spec.scene_config] if spec.scene_config else [""] * 8
+        while len(scene_labels) < 8:
+            scene_labels.append("")
+        scene_labels = scene_labels[:8]
+
         graph = PresetGraph(
             name=preset_name,
             chains=[ChainGraph(row=0, blocks=all_blocks)],
+            scene_labels=scene_labels,
         )
+
+        # --- Step 6b: Auto-generate scene bypass patterns ---
+        # pre effects (drives): on in scenes 1,2,5,7 (crunchy), off in 0,3,4,6 (clean)
+        # reverb:               on in all scenes except 7 (dry crunch)
+        # delay:                on in scenes 0,2,4,5,6 (ambient/full), off in 1,3,7
+        # other post effects:   on in scenes 0,3,4,5, off in 1,2,6,7
+        # True = bypassed (effect OFF), False = active (effect ON)
+        PRE_BYPASS   = [True,  False, False, True,  True,  False, True,  False]
+        REV_BYPASS   = [False, False, False, False, False, False, False, True ]
+        DELAY_BYPASS = [False, True,  False, True,  False, False, False, True ]
+        OTHER_BYPASS = [False, True,  True,  False, False, False, True,  True ]
+
+        from qcai.models import SceneBypassState
+        bstate = SceneBypassState()
+        reverb_seen = False
+        delay_seen = False
+        for block in pre_blocks:
+            bstate.rows.setdefault(0, {})[block.column] = list(PRE_BYPASS)
+        for effect, block in zip(post_effects, post_blocks):
+            cat = effect.category.lower()
+            if "reverb" in cat and not reverb_seen:
+                bstate.rows.setdefault(0, {})[block.column] = list(REV_BYPASS)
+                reverb_seen = True
+            elif "delay" in cat and not delay_seen:
+                bstate.rows.setdefault(0, {})[block.column] = list(DELAY_BYPASS)
+                delay_seen = True
+            else:
+                bstate.rows.setdefault(0, {})[block.column] = list(OTHER_BYPASS)
+        graph.bypass_state = bstate
 
         # --- Step 7: Wire expression pedal into target block ---
         ep = spec.expression_pedal

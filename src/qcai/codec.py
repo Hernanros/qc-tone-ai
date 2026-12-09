@@ -327,4 +327,16 @@ class ProtobufCodec:
                             pv.string_value = val
                         # None: add empty ParamValue (no oneof field set)
 
+        # --- Bypass state (per scene per block) ---
+        for row_key, cols in graph.bypass_state.rows.items():
+            bypass_msg = bp.bypass.add()
+            bypass_msg.row = row_key
+            for col_key, scene_bools in sorted(cols.items()):
+                cb = bypass_msg.colBypass.add()
+                cb.column = col_key
+                cb.sceneMode = True
+                for bypassed in scene_bools:
+                    sb = cb.sceneBypass.add()
+                    sb.bypass = bypassed
+
         return bp.SerializeToString()
