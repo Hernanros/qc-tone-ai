@@ -85,6 +85,7 @@ class ToneSpec:
     expression_pedal: ExpressionSpec
     global_settings: GlobalSettings
     tone_description: str
+    name: str = ""
 
     @classmethod
     def from_dict(cls, d: dict) -> "ToneSpec":
@@ -167,6 +168,7 @@ class ToneSpec:
             expression_pedal=expression_pedal,
             global_settings=global_settings,
             tone_description=d.get("tone_description", ""),
+            name=d.get("name", ""),
         )
 
 
@@ -247,6 +249,7 @@ def build_tone_spec_schema() -> dict:
     return {
         "type": "object",
         "required": [
+            "name",
             "amp_hash",
             "cab_hash",
             "effects",
@@ -287,6 +290,10 @@ def build_tone_spec_schema() -> dict:
             "tone_description": {
                 "type": "string",
                 "description": "Human-readable description of the tone.",
+            },
+            "name": {
+                "type": "string",
+                "description": "Short, creative preset name (1-3 words, 1-20 chars). Based on the tone character, not the description literal. Examples: 'Plini Clean', 'SRV Crunch', 'Shimmer Lead', 'Funk Strat'.",
             },
         },
     }

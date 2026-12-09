@@ -136,7 +136,12 @@ class BlockPlanner:
         all_blocks = [amp_block, cab_block] + effect_blocks
 
         # --- Step 6: Build metadata and PresetGraph ---
-        preset_name = (spec.tone_description[:32] if spec.tone_description else "AI Preset")
+        if spec.name:
+            preset_name = spec.name[:32]
+        elif spec.tone_description:
+            preset_name = spec.tone_description[:32]
+        else:
+            preset_name = "AI Preset"
         graph = PresetGraph(
             name=preset_name,
             chains=[ChainGraph(row=0, blocks=all_blocks)],
