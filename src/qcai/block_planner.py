@@ -48,37 +48,47 @@ class BlockPlanner:
         """
         self.catalog = block_catalog
 
-    _DEFAULT_EFFECT_CATEGORIES = [
-        ("reverb", "post"),
-        ("delay", "post"),
-        ("modulation", "post"),
-        ("drive", "pre"),
-        ("chorus", "post"),
-        ("tremolo", "post"),
-    ]
+    # Guaranteed minimum effects when LLM omits them: 1 pre-amp + 2 post-amp
+    _DEFAULT_PRE_CATEGORIES = ["drive", "overdrive", "distortion", "compressor"]
+    _DEFAULT_POST_CATEGORIES = [["reverb", "room"], ["delay", "echo"]]
 
     def _fill_default_effects(self, spec: ToneSpec) -> None:
         """Auto-pick effects from catalog when LLM returned none.
 
-        Tries each category in _DEFAULT_EFFECT_CATEGORIES in order and adds
-        the first two it finds. Modifies spec.effects in place.
+        Always ensures at least 1 pre-amp (drive/comp) and 2 post-amp (reverb, delay).
+        Skips categories already in spec.effects. Modifies spec.effects in place.
         """
         from qcai.tone_spec import EffectSpec
-        added = 0
-        seen_cats = set()
-        for cat, pos in self._DEFAULT_EFFECT_CATEGORIES:
-            if added >= 3:
+        existing_cats = {e.category.lower() for e in spec.effects}
+
+        # 1 pre-amp effect
+        for cat in self._DEFAULT_PRE_CATEGORIES:
+            if cat in existing_cats:
                 break
             entries = self.catalog.lookup_by_category(cat)
-            if not entries or cat in seen_cats:
+            if entries:
+                spec.effects.append(EffectSpec(
+                    block_hash=entries[0].block_hash,
+                    category=cat,
+                    position="pre",
+                ))
+                existing_cats.add(cat)
+                break
+
+        # 2 post-amp effects
+        for candidates in self._DEFAULT_POST_CATEGORIES:
+            if any(c in existing_cats for c in candidates):
                 continue
-            spec.effects.append(EffectSpec(
-                block_hash=entries[0].block_hash,
-                category=cat,
-                position=pos,
-            ))
-            seen_cats.add(cat)
-            added += 1
+            for cat in candidates:
+                entries = self.catalog.lookup_by_category(cat)
+                if entries:
+                    spec.effects.append(EffectSpec(
+                        block_hash=entries[0].block_hash,
+                        category=cat,
+                        position="post",
+                    ))
+                    existing_cats.add(cat)
+                    break
 
     def assemble(self, spec: ToneSpec) -> PresetGraph:
         """Assemble a PresetGraph from a ToneSpec with full hash and param validation.
@@ -194,27 +204,33 @@ class BlockPlanner:
 
         from qcai.models import SceneBypassState
         bstate = SceneBypassState()
+        ALWAYS_ON = [False] * 8  # never bypassed
+
+        # Amp and cab: always active in all 8 scenes
+        bstate.rows.setdefault(0, {})[amp_block.column] = list(ALWAYS_ON)
+        bstate.rows[0][cab_block.column] = list(ALWAYS_ON)
+
         reverb_seen = False
         delay_seen = False
         for block in pre_blocks:
-            bstate.rows.setdefault(0, {})[block.column] = list(PRE_BYPASS)
+            bstate.rows[0][block.column] = list(PRE_BYPASS)
         for effect, block in zip(post_effects, post_blocks):
             cat = effect.category.lower()
             if "reverb" in cat and not reverb_seen:
-                bstate.rows.setdefault(0, {})[block.column] = list(REV_BYPASS)
+                bstate.rows[0][block.column] = list(REV_BYPASS)
                 reverb_seen = True
             elif "delay" in cat and not delay_seen:
-                bstate.rows.setdefault(0, {})[block.column] = list(DELAY_BYPASS)
+                bstate.rows[0][block.column] = list(DELAY_BYPASS)
                 delay_seen = True
             else:
-                bstate.rows.setdefault(0, {})[block.column] = list(OTHER_BYPASS)
+                bstate.rows[0][block.column] = list(OTHER_BYPASS)
         graph.bypass_state = bstate
 
         # --- Step 7: Wire expression pedal into target block ---
         ep = spec.expression_pedal
         if ep is not None:
             target_block = next(
-                (b for b in all_blocks if b.column == _slot_to_column(ep.block_slot)),
+                (b for b in all_blocks if b.column == _slot_to_column(ep.block_slot, amp_col, cab_col)),
                 None,
             )
             if target_block is not None:
@@ -229,7 +245,7 @@ class BlockPlanner:
         # --- Step 8: Build stomp assignments ---
         for sg in spec.stomp_groups:
             stomped_block = next(
-                (b for b in all_blocks if b.column == _slot_to_column(sg.block_slot)),
+                (b for b in all_blocks if b.column == _slot_to_column(sg.block_slot, amp_col, cab_col)),
                 None,
             )
             if stomped_block is not None:
@@ -308,7 +324,7 @@ class BlockPlanner:
         return violations
 
 
-def _slot_to_column(block_slot) -> int:
+def _slot_to_column(block_slot, amp_col: int = 0, cab_col: int = 1) -> int:
     """Convert a block_slot identifier to a numeric column.
 
     block_slot may be an integer column index (direct) or a string like
@@ -318,17 +334,19 @@ def _slot_to_column(block_slot) -> int:
 
     Args:
         block_slot: int column, or str "amp"/"cab"/"N".
+        amp_col: Actual column of the amp block (depends on pre-amp effect count).
+        cab_col: Actual column of the cab block.
 
     Returns:
         int column index.
     """
     if isinstance(block_slot, int):
         return block_slot
-    # Named slots for amp/cab
+    # Named slots resolve to actual amp/cab column (not hardcoded 0/1)
     if block_slot == "amp":
-        return 0
+        return amp_col
     if block_slot == "cab":
-        return 1
+        return cab_col
     # Stringified integer
     try:
         return int(block_slot)
