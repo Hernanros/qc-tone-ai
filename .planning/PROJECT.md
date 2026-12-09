@@ -12,17 +12,23 @@ You describe a sound or name an artist, and the system builds a complete, playab
 
 ### Validated
 
-(None yet — ship to validate)
+- ✓ Connect to Quad Cortex over USB-HID with protobuf messaging — Phase 1
+- ✓ Read and write presets/scenes directly on the device — Phase 1
+- ✓ Generate presets from free-text descriptions — Phase 3
+- ✓ Generate presets from artist/song style profiles — Phase 3
+- ✓ Archetype plugins as first-class blocks (Cory Wong, Tim Henson, Plini, John Mayer) — Phase 3
+- ✓ Browse and download from Cortex Cloud — Phase 4
+- ✓ Save generated presets to device preset bank — Phase 5
+- ✓ Graceful USB teardown on SIGINT (exit 130, session released) — Phase 5
+- ✓ `qc push --slot N` enforced (slot 0 rejected at CLI level) — Phase 5
 
 ### Active
 
-- [ ] Connect to Quad Cortex hardware over USB-HID with protobuf messaging
-- [ ] Read and write presets/scenes directly on the device
-- [ ] Generate presets from free-text descriptions ("Plini ambient clean, verb-heavy")
-- [ ] Generate presets from artist/song style profiles ("Tim Henson YVETTE tone")
-- [ ] Treat Archetype plugins (Cory Wong, Tim Henson, Plini, John Mayer) as first-class blocks with full parameter knowledge
-- [ ] Browse and download captures and presets from Cortex Cloud
-- [ ] Save generated presets to the device's preset bank
+- [ ] Richer preset generation: pedals, signal splits, parallel paths, stacking (not just amp+cab)
+- [ ] LLM-generated preset names from ToneSpec (not generic)
+- [ ] At least 2–4 meaningful scenes per preset (verse/chorus, wet/dry, etc.)
+
+### Out of Scope
 
 ### Out of Scope
 
@@ -79,4 +85,4 @@ This document evolves at phase transitions and milestone boundaries.
 4. Update Context with current state
 
 ---
-*Last updated: 2026-11-29 after initialization*
+*Last updated: 2026-12-09 after Phase 5 (milestone v1.0 complete)*
