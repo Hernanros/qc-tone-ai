@@ -571,12 +571,12 @@ class SessionManager:
         entry.instrument = 2  # Guitar — matches observed Cortex Control saves
         try:
             self._send_message(_MSG_FILE, msg)
-        except Exception:
-            pass  # File ops are async; device may not reply (pyquadcortex pattern)
+        except Exception as exc:
+            logger.warning("SessionManager: save_to_slot name=%r slot=%d failed: %s", preset_name, slot, exc)
         time.sleep(0.5)
         logger.debug("SessionManager: save_to_slot sent name=%r slot=%d", preset_name, slot)
 
-    def write_preset(self, graph, slot: int = 0) -> None:
+    def write_preset(self, graph, slot: int) -> None:
         """Write a PresetGraph to a specific user-preset slot ("My Presets").
 
         Three-step protocol confirmed from pyquadcortex source and hardware captures:

@@ -488,26 +488,19 @@ class TestWritePresetSlotArg:
         transport = FakeSyncTransport()
         return SessionManager(transport=transport), transport
 
-    def test_write_preset_default_slot_backward_compat(self):
-        """write_preset(graph) with no slot arg still works — backward compat (Test 1).
+    def test_write_preset_requires_slot(self):
+        """write_preset(graph) with no slot arg raises TypeError — slot is required (Test 1).
 
-        Verifies that the new slot param defaults to 0 and the existing
-        signature remains compatible. Uses alive=False path so no real
-        codec/transport call is needed.
+        CR-01 fix: slot has no default (was slot=0, a data-loss bug). Callers must
+        always pass an explicit slot.
         """
-        from unittest.mock import MagicMock, patch
         from qcai.models import PresetGraph
 
         graph = PresetGraph(name="test")
         session, transport = self._make_session()
 
-        # Patch alive() to return False → raises DeviceLostError
-        # This is the expected path for offline tests: no real USB device.
-        # The test just verifies the signature accepts the call without TypeError.
-        with patch.object(session, "alive", return_value=False):
-            from qcai.transport import DeviceLostError
-            with pytest.raises(DeviceLostError):
-                session.write_preset(graph)  # no slot arg — backward compat
+        with pytest.raises(TypeError):
+            session.write_preset(graph)  # missing required slot arg
 
     def test_write_preset_explicit_slot_accepted(self):
         """write_preset(graph, slot=48) passes slot through without TypeError (Test 2).
@@ -548,8 +541,12 @@ class TestWritePresetSlotArg:
             session.write_preset(graph, slot=256)
         assert "256" in str(exc_info.value) or "slot" in str(exc_info.value).lower()
 
-    def test_write_preset_signature_has_default_zero(self):
-        """write_preset signature has slot: int = 0 (Test 5 — inspect signature)."""
+    def test_write_preset_signature_has_no_default(self):
+        """write_preset signature has slot: int with no default (Test 5 — inspect signature).
+
+        CR-01 fix: slot must be required — no default value that could silently
+        write to slot 0 (Bank 1A).
+        """
         import inspect
         from qcai.session import SessionManager
 
@@ -557,6 +554,6 @@ class TestWritePresetSlotArg:
         params = sig.parameters
         assert "slot" in params, "write_preset must have a 'slot' parameter"
         slot_param = params["slot"]
-        assert slot_param.default == 0, (
-            f"write_preset slot default must be 0, got {slot_param.default!r}"
+        assert slot_param.default is inspect.Parameter.empty, (
+            f"write_preset slot must have no default (CR-01), got {slot_param.default!r}"
         )

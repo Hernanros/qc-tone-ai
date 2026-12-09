@@ -12,6 +12,7 @@ D-07: qc build pushes immediately — no interactive gate.
 D-08: qc build prints preset name, slot, signal chain, and all 8 scene names.
 """
 
+import json
 import os
 import pathlib
 import sys
@@ -26,7 +27,7 @@ if _ENV_FILE.exists():
         _line = _line.strip()
         if _line and not _line.startswith("#") and "=" in _line:
             _k, _, _v = _line.partition("=")
-            if _k.strip() and _v.strip():
+            if _k.strip():
                 os.environ.setdefault(_k.strip(), _v.strip())
 
 from qcai.cloud_library import CloudLibrary
@@ -157,8 +158,8 @@ def main() -> None:
     "--slot",
     "slot_override",
     default=None,
-    type=int,
-    help="Force a specific device slot (0-255). Must be untracked by the state file.",
+    type=click.IntRange(1, 255),
+    help="Force a specific device slot (1-255). Must be untracked by the state file.",
 )
 def build(description: str, artist: str | None, state_file: str, slot_override: int | None) -> None:
     """Generate and push a preset from a natural-language DESCRIPTION.
@@ -205,6 +206,7 @@ def build(description: str, artist: str | None, state_file: str, slot_override: 
 
     # Outer SIGINT-safe lifecycle: session may not be opened yet during generation.
     # The outer finally is idempotent — only releases the handle if session was created.
+    # catalog is always closed in finally regardless of success/error/SIGINT (WR-01).
     session = None
     try:
         # Step 5: Generate + assemble inside a transient spinner (D progress criterion).
@@ -299,6 +301,7 @@ def build(description: str, artist: str | None, state_file: str, slot_override: 
         # Idempotent — safe to call even after partial connect or if never connected.
         if session is not None:
             session.close()
+        catalog.close()
 
     # Mark slot used ONLY after write_preset succeeds (T-03-13).
     # Runs after the outer try/finally — not reached on any error or Ctrl+C path.
@@ -462,13 +465,10 @@ def search(query: str) -> None:
     _LAST_SEARCH_FILE.parent.mkdir(parents=True, exist_ok=True)
     tmp_path = _LAST_SEARCH_FILE.with_suffix(".tmp")
     try:
-        tmp_path.write_text(
-            __import__("json").dumps(payload, indent=2), encoding="utf-8"
-        )
+        tmp_path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
         os.replace(str(tmp_path), str(_LAST_SEARCH_FILE))
     except Exception:
-        # Non-fatal — search results are already displayed; persist failure is logged only
-        pass
+        tmp_path.unlink(missing_ok=True)
 
 
 @main.command()
@@ -477,8 +477,8 @@ def search(query: str) -> None:
     "--slot",
     "slot",
     required=True,
-    type=click.IntRange(0, 255),
-    help="Device slot to write to (0-255). No default — always specify explicitly.",
+    type=click.IntRange(1, 255),
+    help="Device slot to write to (1-255). No default — always specify explicitly.",
 )
 def push(file_path: pathlib.Path, slot: int) -> None:
     """Push a .pb preset FILE_PATH to the connected Quad Cortex at --slot N.
@@ -521,8 +521,7 @@ def push(file_path: pathlib.Path, slot: int) -> None:
     try:
         graph = ProtobufCodec.decode_bytes(raw)
     except Exception as exc:
-        raise_exc = CloudError(f"Could not decode preset file {file_path.name}: {exc}")
-        click.echo(str(raise_exc), err=True)
+        click.echo(f"Could not decode preset file {file_path.name}: {exc}", err=True)
         sys.exit(1)
 
     # Step 5-6: Connect + write in a single outer SIGINT-safe lifecycle (T-05-06).
@@ -664,5 +663,5 @@ def download(index: int) -> None:
     # Captures: WiFi sync required (Research Critical Finding 2, Pitfall 5)
     click.echo(
         f"Capture saved — sync to device via WiFi (open Downloads on QC). "
-        f"Hash: {payload['hash']}"
+        f"Hash: {payload.get('hash', 'unknown')}"
     )
