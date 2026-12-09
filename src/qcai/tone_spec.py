@@ -28,8 +28,9 @@ class EffectSpec:
 
     block_hash: int
     category: str
-    column: int
+    position: str  # "pre" (before amp) or "post" (after cab)
     params: list[ParamValue] = field(default_factory=list)
+    column: int = -1  # calculated by BlockPlanner; ignored by LLM
 
 
 @dataclass
@@ -119,7 +120,7 @@ class ToneSpec:
                 EffectSpec(
                     block_hash=_int_hash(e["block_hash"]),
                     category=e["category"],
-                    column=int(e["column"]),
+                    position=e.get("position", "post"),
                     params=[
                         ParamValue(param_index=p["param_index"], value=p["value"])
                         for p in e.get("params", [])
@@ -194,13 +195,20 @@ def build_tone_spec_schema() -> dict:
         "properties": {
             "block_hash": {"type": "integer"},
             "category": {"type": "string"},
-            "column": {"type": "integer"},
+            "position": {
+                "type": "string",
+                "enum": ["pre", "post"],
+                "description": (
+                    "'pre' = before the amp (drive, fuzz, wah, compressor, EQ, noise gate). "
+                    "'post' = after the cab (modulation, delay, reverb, pitch/shimmer)."
+                ),
+            },
             "params": {
                 "type": "array",
                 "items": param_value_schema,
             },
         },
-        "required": ["block_hash", "category", "column"],
+        "required": ["block_hash", "category", "position"],
     }
 
     scene_spec_schema = {
@@ -274,10 +282,11 @@ def build_tone_spec_schema() -> dict:
                 "minItems": 2,
                 "description": (
                     "Signal chain effects — REQUIRED, minimum 2. "
-                    "ALWAYS include at least reverb. Add drive/OD for crunch/lead tones, "
-                    "delay for ambient/progressive, modulation (chorus/tremolo/phaser) for clean/shimmer. "
-                    "Pre-amp (column 0-3): drive, fuzz, wah, compressor, EQ. "
-                    "Post-amp (column 5-8): modulation, delay, reverb, pitch/shimmer. "
+                    "ALWAYS include at least reverb (position='post'). "
+                    "Add drive/OD (position='pre') for crunch/lead. "
+                    "Add delay (position='post') for ambient/progressive. "
+                    "Add modulation (position='post') for clean/shimmer. "
+                    "BlockPlanner assigns actual columns automatically from position. "
                     "params: normalized 0.0-1.0 values, or omit to use defaults."
                 ),
             },

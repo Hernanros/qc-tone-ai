@@ -138,7 +138,7 @@ class TestBlockPlannerHashValidation:
         """ValidationError when effect.block_hash is not in catalog (Test 3)."""
         catalog = MockCatalog(valid_hashes={AMP_HASH, CAB_HASH})
         spec = _make_valid_spec(effects=[
-            EffectSpec(block_hash=UNKNOWN_HASH, category="delay", column=2),
+            EffectSpec(block_hash=UNKNOWN_HASH, category="delay", position="post"),
         ])
         planner = BlockPlanner(catalog)
         with pytest.raises(ValidationError) as exc_info:
@@ -149,7 +149,7 @@ class TestBlockPlannerHashValidation:
         """All valid hashes: assemble() returns a PresetGraph instance (Test 4)."""
         catalog = MockCatalog(valid_hashes=VALID_HASHES)
         spec = _make_valid_spec(effects=[
-            EffectSpec(block_hash=FX_HASH, category="delay", column=2),
+            EffectSpec(block_hash=FX_HASH, category="delay", position="post"),
         ])
         planner = BlockPlanner(catalog)
         graph = planner.assemble(spec)
@@ -166,7 +166,7 @@ class TestBlockPlannerHashValidation:
         """BlockGraph.model_hash matches input ToneSpec hash — no silent remapping (Test 5)."""
         catalog = MockCatalog(valid_hashes=VALID_HASHES)
         spec = _make_valid_spec(effects=[
-            EffectSpec(block_hash=FX_HASH, category="delay", column=2),
+            EffectSpec(block_hash=FX_HASH, category="delay", position="post"),
         ])
         planner = BlockPlanner(catalog)
         graph = planner.assemble(spec)
@@ -262,7 +262,7 @@ class TestBlockPlannerStompAssignments:
         """stomp_assignments list has exactly 2 entries with correct stomp_index (Test 8)."""
         catalog = MockCatalog(valid_hashes=VALID_HASHES)
         # Two stomp_groups: stomp 0 -> amp (column 0), stomp 1 -> fx (column 2)
-        effects = [EffectSpec(block_hash=FX_HASH, category="delay", column=2)]
+        effects = [EffectSpec(block_hash=FX_HASH, category="delay", position="post")]
         stomps = [
             StompGroup(stomp_index=0, block_slot="amp"),
             StompGroup(stomp_index=1, block_slot=2),  # int column
@@ -287,8 +287,8 @@ class TestValidateStructure:
         """validate_structure returns [] for a spec with amp + cab + 2+ effects, no duplicate categories (Test 1)."""
         catalog = MockCatalog(valid_hashes=VALID_HASHES)
         spec = _make_valid_spec(effects=[
-            EffectSpec(block_hash=FX_HASH, category="Delay", column=2),
-            EffectSpec(block_hash=FX_HASH, category="Reverb", column=3),
+            EffectSpec(block_hash=FX_HASH, category="Delay", position="post"),
+            EffectSpec(block_hash=FX_HASH, category="Reverb", position="post"),
         ])
         planner = BlockPlanner(catalog)
         violations = planner.validate_structure(spec)
@@ -343,8 +343,8 @@ class TestValidateStructure:
         """validate_structure returns a message mentioning 'duplicate' when two effects share a category (Test 4)."""
         catalog = MockCatalog(valid_hashes=VALID_HASHES)
         spec = _make_valid_spec(effects=[
-            EffectSpec(block_hash=FX_HASH, category="Delay", column=2),
-            EffectSpec(block_hash=FX2_HASH, category="Delay", column=3),
+            EffectSpec(block_hash=FX_HASH, category="Delay", position="post"),
+            EffectSpec(block_hash=FX2_HASH, category="Delay", position="post"),
         ])
         planner = BlockPlanner(catalog)
         violations = planner.validate_structure(spec)
@@ -360,8 +360,8 @@ class TestValidateStructure:
             amp_hash=0,
             cab_hash=0,
             effects=[
-                EffectSpec(block_hash=FX_HASH, category="Reverb", column=2),
-                EffectSpec(block_hash=FX2_HASH, category="Reverb", column=3),
+                EffectSpec(block_hash=FX_HASH, category="Reverb", position="post"),
+                EffectSpec(block_hash=FX2_HASH, category="Reverb", position="post"),
             ],
             scene_config=[SceneSpec(name=f"S{i}") for i in range(8)],
             stomp_groups=[],

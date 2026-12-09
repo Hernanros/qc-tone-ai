@@ -93,13 +93,12 @@ class ToneDirector:
             "Bad: 'AI Preset', 'Warm Fender Style Clean With Spring Reverb'.\n"
             "- amp_hash: pick a hash from the ### AMP section below.\n"
             "- cab_hash: pick a hash from the ### CAB section below.\n"
-            "- effects: Array of effect blocks. The amp occupies column 0 and cab column 1. "
-            "Effects must use columns 2-9 only (never 0 or 1). "
-            "Pre-amp (columns 2-3): drive, overdrive, fuzz, compressor, noise gate, EQ, wah. "
-            "Post-amp (columns 4-9): modulation (chorus, tremolo, phaser, flanger, vibrato), "
+            "- effects: Array of effect blocks. Use position='pre' or position='post'. "
+            "position='pre' (before amp): drive, overdrive, fuzz, compressor, noise gate, EQ, wah. "
+            "position='post' (after cab): modulation (chorus, tremolo, phaser, flanger), "
             "delay, reverb, pitch/shimmer. "
-            "Pick hashes from the matching category section below (### DRIVE, ### REVERB, etc.). "
-            "Use ONLY hashes that appear in the catalog.\n"
+            "BlockPlanner places blocks automatically — do NOT set column, only position. "
+            "Pick hashes from the matching section below (### DRIVE, ### REVERB, etc.).\n"
             "- scene_config: exactly 8 SceneSpec objects (scenes A-H). "
             "Name them meaningfully: 'Verse Clean', 'Chorus Lead', 'Solo Boost', "
             "'Ambient', 'Crunch', 'Lead', 'Full Wet', 'Dry'. "
@@ -133,10 +132,10 @@ class ToneDirector:
 
     _EFFECTS_DEMAND = (
         "\n\nCRITICAL — effects[] MUST contain at least 2 blocks. "
-        "ALWAYS include reverb (column 5-7) and at least one of: "
-        "delay (column 4-6), chorus/modulation (column 4-5), or drive/overdrive (column 2-3). "
-        "Pick hashes from the matching ### REVERB / ### DELAY / ### MODULATION / ### DRIVE "
-        "sections in the catalog. Leave params[] empty to use defaults."
+        "ALWAYS include reverb (position='post') and at least one of: "
+        "delay (position='post'), chorus/modulation (position='post'), or drive/overdrive (position='pre'). "
+        "Pick hashes from ### REVERB / ### DELAY / ### MODULATION / ### DRIVE in the catalog. "
+        "Leave params[] empty to use defaults."
     )
 
     def _build_user_message(self, prompt: str, artist_profile) -> str:
@@ -196,8 +195,8 @@ class ToneDirector:
             effects_missing = any("effect" in v.lower() for v in prior_violations)
             extra = (
                 " You MUST add at least 2 effects: pick one hash from ### REVERB "
-                "and one from ### DELAY or ### MODULATION. Use columns 5-7 for reverb, "
-                "4-6 for delay/modulation. Set params to []."
+                "(position='post') and one from ### DELAY or ### MODULATION (position='post'). "
+                "Set params to []."
                 if effects_missing else ""
             )
             feedback = (

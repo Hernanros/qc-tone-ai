@@ -107,33 +107,23 @@ class BlockPlanner:
                     )
 
         # --- Step 5: Build BlockGraph list ---
-        # Place amp at column 0, cab at column 1 (conventions from wire protocol).
-        # Effects use their column value from ToneSpec.
-        amp_block = BlockGraph(
-            model_hash=spec.amp_hash,
-            column=0,
-            params=[],
-        )
-        cab_block = BlockGraph(
-            model_hash=spec.cab_hash,
-            column=1,
-            params=[],
-        )
-        effect_blocks = []
-        for effect in spec.effects:
-            params = [
-                ParamGraph(index=p.param_index, float_value=p.value)
-                for p in effect.params
-            ]
-            effect_blocks.append(
-                BlockGraph(
-                    model_hash=effect.block_hash,
-                    column=effect.column,
-                    params=params,
-                )
-            )
+        # Layout: pre-amp effects (0..N-1) → amp (N) → cab (N+1) → post-amp (N+2..)
+        pre_effects = [e for e in spec.effects if e.position == "pre"]
+        post_effects = [e for e in spec.effects if e.position != "pre"]
 
-        all_blocks = [amp_block, cab_block] + effect_blocks
+        amp_col = len(pre_effects)
+        cab_col = amp_col + 1
+
+        def _build_effect(effect: "EffectSpec", col: int) -> "BlockGraph":
+            params = [ParamGraph(index=p.param_index, float_value=p.value) for p in effect.params]
+            return BlockGraph(model_hash=effect.block_hash, column=col, params=params)
+
+        pre_blocks = [_build_effect(e, i) for i, e in enumerate(pre_effects)]
+        amp_block = BlockGraph(model_hash=spec.amp_hash, column=amp_col, params=[])
+        cab_block = BlockGraph(model_hash=spec.cab_hash, column=cab_col, params=[])
+        post_blocks = [_build_effect(e, cab_col + 1 + i) for i, e in enumerate(post_effects)]
+
+        all_blocks = pre_blocks + [amp_block, cab_block] + post_blocks
 
         # --- Step 6: Build metadata and PresetGraph ---
         if spec.name:
