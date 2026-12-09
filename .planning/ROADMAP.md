@@ -17,7 +17,7 @@ Decimal phases appear between their surrounding integers in numeric order.
 - [x] **Phase 2: Knowledge Base** - Seed the SQLite block catalog from a live device; register all four Archetype plugins as first-class block types
 - [ ] **Phase 3: AI Generation** - Translate natural language descriptions into validated, pushable QC presets
 - [x] **Phase 4: Cortex Cloud** - Search, browse, and download presets and captures from Cortex Cloud via browser automation
-- [ ] **Phase 5: CLI & Integration** - Expose all capabilities through a consistent CLI; wire graceful teardown; harden the end-to-end flow
+- [x] **Phase 5: CLI & Integration** - Expose all capabilities through a consistent CLI; wire graceful teardown; harden the end-to-end flow (completed 2026-12-09)
 
 ## Phase Details
 
@@ -169,7 +169,7 @@ Plans:
 
 **Wave 3** *(blocked on Wave 2 completion)*
 
-- [ ] 05-03-PLAN.md — Hardware gate: real-SIGINT subprocess tests + live-device human verification (CLI-01..05)
+- [x] 05-03-PLAN.md — Hardware gate: real-SIGINT subprocess tests + live-device human verification (CLI-01..05)
 
 ## Progress
 
@@ -182,4 +182,4 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5
 | 2. Knowledge Base | 5/5 | Complete ✓ | 2026-11-30 — 633-block catalog seeded from live QC; Archetype blocks confirmed; wire-index order documented; 119 offline + 3 HW tests green |
 | 3. AI Generation | 3/4 | In Progress|  |
 | 4. Cortex Cloud | 3/4 | In Progress | - |
-| 5. CLI & Integration | 2/3 | In Progress|  |
+| 5. CLI & Integration | 3/3 | Complete   | 2026-12-09 |
