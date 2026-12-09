@@ -680,7 +680,17 @@ class SessionManager:
                 time.sleep(0.03)
         logger.debug("SessionManager: SceneColor messages sent")
 
-        # Step 6: persist the grid to the target slot
+        # Step 6: switch the grid into Scene Mode before saving so the preset
+        # loads in Scene Mode when recalled. Mode 1 = Scene (0 = Stomp default).
+        # The QC remembers which mode was active at save time.
+        _MSG_MODE = pa.CortexMessageType.Mode  # 14
+        mode_msg = pa.ModeMessage(action=_ACTION_UPDATE)
+        mode_msg.mode = 1  # 1 = Scene Mode
+        self._send_message(_MSG_MODE, mode_msg)
+        time.sleep(0.1)
+        logger.debug("SessionManager: ModeMessage(mode=1/Scene) sent")
+
+        # Step 7: persist the grid to the target slot
         self.save_to_slot(graph.name, slot)
 
     def close(self) -> None:
