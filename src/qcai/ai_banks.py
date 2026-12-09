@@ -171,3 +171,29 @@ class AIBankManager:
     def is_used(self, slot: int) -> bool:
         """Return True if this slot is already tracked as used by us."""
         return str(slot) in self._state["used_slots"]
+
+    def evict_oldest(self) -> int:
+        """Remove the oldest tracked slot from state and return its index.
+
+        Call this when next_available_slot() raises NoAvailableSlotError to
+        reclaim the oldest AI-generated preset slot for reuse.
+
+        Returns:
+            Slot index of the evicted entry.
+
+        Raises:
+            NoAvailableSlotError: If the state has no tracked slots to evict
+                                  (should not happen in practice).
+        """
+        used = self._state["used_slots"]
+        if not used:
+            raise NoAvailableSlotError()
+        # Sort by assigned_at timestamp; evict the oldest
+        oldest_key = min(
+            used.keys(),
+            key=lambda k: used[k].get("assigned_at", ""),
+        )
+        oldest_slot = int(oldest_key)
+        del self._state["used_slots"][oldest_key]
+        self._save_state()
+        return oldest_slot

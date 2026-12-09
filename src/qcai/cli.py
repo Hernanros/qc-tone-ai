@@ -278,26 +278,41 @@ def build(description: str, artist: str | None, state_file: str, slot_override: 
         else:
             try:
                 slot = bank_mgr.next_available_slot()
-            except NoAvailableSlotError as exc:
+            except NoAvailableSlotError:
+                # All 16 AI slots are tracked as used. Connect to the device,
+                # delete the oldest AI preset from it, then reuse that slot.
+                click.echo("All AI preset slots full — recycling oldest slot…", err=True)
+                session = SessionManager()
+                try:
+                    session.connect()
+                except (DeviceConflictError, DeviceNotFoundError, DeviceLostError, TimeoutError) as exc:
+                    click.echo(str(exc), err=True)
+                    sys.exit(1)
+                evicted = bank_mgr.evict_oldest()
+                try:
+                    session.delete_preset(evicted)
+                    click.echo(f"Deleted oldest AI preset from slot {evicted}.", err=True)
+                except Exception as exc:
+                    click.echo(f"Warning: could not delete slot {evicted} from device: {exc}", err=True)
+                slot = evicted
+
+        # Step 8: Connect USB session (if not already connected during eviction)
+        if session is None:
+            session = SessionManager()
+            try:
+                session.connect()
+            except DeviceConflictError as exc:
                 click.echo(str(exc), err=True)
                 sys.exit(1)
-
-        # Step 8: Connect USB session
-        session = SessionManager()
-        try:
-            session.connect()
-        except DeviceConflictError as exc:
-            click.echo(str(exc), err=True)
-            sys.exit(1)
-        except DeviceNotFoundError as exc:
-            click.echo(str(exc), err=True)
-            sys.exit(1)
-        except DeviceLostError:
-            click.echo("Device disconnected — reconnect your QC and retry.", err=True)
-            sys.exit(1)
-        except TimeoutError as exc:
-            click.echo(f"Device timeout during connect: {exc}", err=True)
-            sys.exit(1)
+            except DeviceNotFoundError as exc:
+                click.echo(str(exc), err=True)
+                sys.exit(1)
+            except DeviceLostError:
+                click.echo("Device disconnected — reconnect your QC and retry.", err=True)
+                sys.exit(1)
+            except TimeoutError as exc:
+                click.echo(f"Device timeout during connect: {exc}", err=True)
+                sys.exit(1)
 
         # Step 9: Write preset to device
         try:

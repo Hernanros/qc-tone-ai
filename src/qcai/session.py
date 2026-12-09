@@ -63,6 +63,7 @@ _MSG_SCENE_COLOR = pa.CortexMessageType.SceneColor  # 48
 _ACTION_READ = pa.MessageAction.READ      # 3
 _ACTION_UPDATE = pa.MessageAction.UPDATE  # 1
 _ACTION_CREATE = pa.MessageAction.CREATE  # 0
+_ACTION_DELETE = pa.MessageAction.DELETE  # 2
 
 # Confirmed from pyquadcortex protocol captures: the user preset folder path on-device.
 MY_PRESETS_PATH = "/media/p4/Presets/My Presets"
@@ -577,6 +578,26 @@ class SessionManager:
             logger.warning("SessionManager: save_to_slot name=%r slot=%d failed: %s", preset_name, slot, exc)
         time.sleep(0.5)
         logger.debug("SessionManager: save_to_slot sent name=%r slot=%d", preset_name, slot)
+
+    def delete_preset(self, slot: int, setlist_path: str = MY_PRESETS_PATH) -> None:
+        """Delete a user preset from a slot on the device.
+
+        Sends FileMessage(DELETE, type=0) targeting the slot by index.
+        The device removes the preset file; the slot becomes empty.
+
+        Args:
+            slot: 0-255 linear slot index in My Presets.
+            setlist_path: Device filesystem path of the setlist.
+        """
+        msg = pa.FileMessage(action=_ACTION_DELETE)
+        msg.type = 0
+        msg.folder.key = setlist_path
+        msg.folder.is_factory = False
+        entry = msg.folder.files.add()
+        entry.index = slot
+        self._send_message(_MSG_FILE, msg)
+        time.sleep(0.5)
+        logger.debug("SessionManager: delete_preset sent slot=%d", slot)
 
     def write_preset(self, graph, slot: int) -> None:
         """Write a PresetGraph to a specific user-preset slot ("My Presets").
