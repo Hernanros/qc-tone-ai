@@ -52,30 +52,63 @@ class BlockPlanner:
     _DEFAULT_PRE_CATEGORIES = ["drive", "overdrive", "distortion", "compressor"]
     _DEFAULT_POST_CATEGORIES = [["reverb", "room"], ["delay", "echo"]]
 
-    def _fill_default_effects(self, spec: ToneSpec) -> None:
-        """Auto-pick effects from catalog when LLM returned none.
+    # 8 distinct scene colors (ARGB uint32 used by QC to identify configured scenes)
+    _SCENE_COLORS = [
+        0xFF4040FF,  # A: blue
+        0xFF40FF40,  # B: green
+        0xFFFF4040,  # C: red
+        0xFFFFFF40,  # D: yellow
+        0xFFFF40FF,  # E: magenta
+        0xFF40FFFF,  # F: cyan
+        0xFFFF8040,  # G: orange
+        0xFFFFFFFF,  # H: white
+    ]
 
-        Always ensures at least 1 pre-amp (drive/comp) and 2 post-amp (reverb, delay).
-        Skips categories already in spec.effects. Modifies spec.effects in place.
+    def _resolve_effect_hashes(self, spec: ToneSpec) -> None:
+        """Resolve effect category names to block hashes from catalog.
+
+        Any EffectSpec with block_hash==0 (LLM-specified by category name only)
+        gets its hash resolved by catalog.lookup_by_category(). Effects whose
+        category has no catalog match are removed from spec.effects.
+        Modifies spec.effects in place.
+        """
+        resolved = []
+        for effect in spec.effects:
+            if effect.block_hash != 0:
+                resolved.append(effect)
+                continue
+            cat = effect.category.lower().strip()
+            entries = self.catalog.lookup_by_category(cat)
+            if entries:
+                effect.block_hash = entries[0].block_hash
+                resolved.append(effect)
+            # else: unknown category — silently drop so auto-fill can compensate
+        spec.effects[:] = resolved
+
+    def _fill_default_effects(self, spec: ToneSpec) -> None:
+        """Ensure at least 1 pre-amp and 2 post-amp effects exist.
+
+        Called after _resolve_effect_hashes(). Adds missing effect types
+        from catalog. Modifies spec.effects in place.
         """
         from qcai.tone_spec import EffectSpec
         existing_cats = {e.category.lower() for e in spec.effects}
+        has_pre = any(e.position == "pre" for e in spec.effects)
 
-        # 1 pre-amp effect
-        for cat in self._DEFAULT_PRE_CATEGORIES:
-            if cat in existing_cats:
-                break
-            entries = self.catalog.lookup_by_category(cat)
-            if entries:
-                spec.effects.append(EffectSpec(
-                    block_hash=entries[0].block_hash,
-                    category=cat,
-                    position="pre",
-                ))
-                existing_cats.add(cat)
-                break
+        # Guarantee 1 pre-amp effect
+        if not has_pre:
+            for cat in self._DEFAULT_PRE_CATEGORIES:
+                entries = self.catalog.lookup_by_category(cat)
+                if entries:
+                    spec.effects.append(EffectSpec(
+                        block_hash=entries[0].block_hash,
+                        category=cat,
+                        position="pre",
+                    ))
+                    existing_cats.add(cat)
+                    break
 
-        # 2 post-amp effects
+        # Guarantee 2 post-amp effects (reverb + delay)
         for candidates in self._DEFAULT_POST_CATEGORIES:
             if any(c in existing_cats for c in candidates):
                 continue
@@ -130,18 +163,20 @@ class BlockPlanner:
                 f"Cab hash 0x{spec.cab_hash:08X} not in catalog"
             )
 
-        # --- Step 3: Auto-fill effects if LLM returned none ---
-        if not spec.effects:
-            self._fill_default_effects(spec)
+        # --- Step 3a: Resolve category names → hashes for LLM-specified effects ---
+        self._resolve_effect_hashes(spec)
 
-        # --- Step 4: Validate effect hashes (T-03-03) ---
+        # --- Step 3b: Fill any missing pre/post effects from catalog defaults ---
+        self._fill_default_effects(spec)
+
+        # --- Step 4: Validate all effect hashes (T-03-03) ---
         for effect in spec.effects:
             try:
                 self.catalog.lookup_by_hash(effect.block_hash)
             except BlockNotFoundError:
                 raise ValidationError(
                     f"Effect hash 0x{effect.block_hash:08X} not in catalog "
-                    f"(category={effect.category}, column={effect.column})"
+                    f"(category={effect.category})"
                 )
 
         # --- Step 5: Range-check all param float_values (T-03-04) ---
@@ -189,6 +224,7 @@ class BlockPlanner:
             name=preset_name,
             chains=[ChainGraph(row=0, blocks=all_blocks)],
             scene_labels=scene_labels,
+            scene_colors=list(self._SCENE_COLORS),
         )
 
         # --- Step 6b: Auto-generate scene bypass patterns ---

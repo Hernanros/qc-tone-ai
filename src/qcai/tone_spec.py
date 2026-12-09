@@ -4,6 +4,11 @@ ToneSpec is the intermediate representation between ToneDirector (LLM output)
 and BlockPlanner (PresetGraph assembly). It carries the LLM's intent in a
 validated, typed structure.
 
+Design principle: the LLM picks amp/cab by hash (model identity matters) but
+picks effects by CATEGORY NAME only. BlockPlanner resolves category → hash from
+the live catalog. This eliminates the entire class of "LLM picks wrong effect
+hash" bugs — the LLM cannot hallucinate a category name into an invalid block.
+
 Layer neutrality: This module imports ONLY stdlib. No anthropic, no codec,
 no _pb2. It is safe to import from any layer.
 """
@@ -11,7 +16,6 @@ no _pb2. It is safe to import from any layer.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Optional
 
 
 @dataclass
@@ -24,13 +28,16 @@ class ParamValue:
 
 @dataclass
 class EffectSpec:
-    """One effect block specification."""
+    """One effect block specification.
 
-    block_hash: int
-    category: str
-    position: str  # "pre" (before amp) or "post" (after cab)
+    The LLM supplies category and position only. block_hash is resolved
+    by BlockPlanner from the catalog — the LLM never picks effect hashes.
+    """
+
+    category: str    # e.g. "reverb", "delay", "drive", "chorus"
+    position: str    # "pre" (before amp) or "post" (after cab)
     params: list[ParamValue] = field(default_factory=list)
-    column: int = -1  # calculated by BlockPlanner; ignored by LLM
+    block_hash: int = 0  # filled by BlockPlanner.resolve_effects(); never set by LLM
 
 
 @dataclass
@@ -38,7 +45,6 @@ class SceneSpec:
     """One scene specification (A-H)."""
 
     name: str
-    bypass_states: dict[str, bool] = field(default_factory=dict)
 
 
 @dataclass
@@ -71,17 +77,12 @@ class GlobalSettings:
 
 @dataclass
 class ToneSpec:
-    """The central AI intent contract between ToneDirector and BlockPlanner.
-
-    Carries all LLM decisions about amp, cab, effects, scenes, stomps,
-    expression pedal, and global settings. BlockPlanner validates hashes
-    against BlockCatalog before assembling a PresetGraph.
-    """
+    """The central AI intent contract between ToneDirector and BlockPlanner."""
 
     amp_hash: int
     cab_hash: int
-    effects: list[EffectSpec]
-    scene_config: list[SceneSpec]
+    effects: list[EffectSpec]       # categories only; hashes filled by BlockPlanner
+    scene_config: list[SceneSpec]   # exactly 8
     stomp_groups: list[StompGroup]
     expression_pedal: ExpressionSpec
     global_settings: GlobalSettings
@@ -90,50 +91,41 @@ class ToneSpec:
 
     @classmethod
     def from_dict(cls, d: dict) -> "ToneSpec":
-        """Construct ToneSpec from a tool_use.input dict (already-decoded dict).
-
-        Nested dicts are converted to the appropriate dataclass types.
-        Does NOT call json.loads — expects a pre-decoded dict.
-        """
+        """Construct ToneSpec from a tool_use.input dict (already-decoded dict)."""
         def _int_hash(v) -> int:
-            # LLM sometimes returns "0x0000043B" despite schema saying integer.
             if isinstance(v, int):
                 return v
             s = str(v).strip()
             return int(s, 16) if s.startswith(("0x", "0X")) else int(s)
+
         import json as _json
         raw_effects = d.get("effects", [])
-        # LLM sometimes encodes the array as a JSON string — decode it.
         if isinstance(raw_effects, str):
             try:
                 raw_effects = _json.loads(raw_effects)
             except Exception:
                 raw_effects = []
+
         effects = []
         for i, e in enumerate(raw_effects):
             if not isinstance(e, dict):
-                raise ValueError(
-                    f"effects[{i}] must be a JSON object with block_hash/category/column, "
-                    f"got {type(e).__name__!r}: {e!r}"
-                )
+                continue  # skip malformed entries — BlockPlanner fills gaps
             effects.append(
                 EffectSpec(
-                    block_hash=_int_hash(e["block_hash"]),
-                    category=e["category"],
+                    category=str(e.get("category", "")).lower().strip(),
                     position=e.get("position", "post"),
                     params=[
                         ParamValue(param_index=p["param_index"], value=p["value"])
                         for p in e.get("params", [])
+                        if isinstance(p, dict)
                     ],
                 )
             )
 
         scene_config = [
-            SceneSpec(
-                name=s["name"],
-                bypass_states=s.get("bypass_states", {}),
-            )
-            for s in d.get("scene_config", [])
+            SceneSpec(name=s.get("name", f"Scene {chr(65 + i)}"))
+            for i, s in enumerate(d.get("scene_config", []))
+            if isinstance(s, dict)
         ]
 
         stomp_groups = [
@@ -142,6 +134,7 @@ class ToneSpec:
                 block_slot=sg["block_slot"],
             )
             for sg in d.get("stomp_groups", [])
+            if isinstance(sg, dict)
         ]
 
         ep = d.get("expression_pedal", {})
@@ -174,18 +167,13 @@ class ToneSpec:
 
 
 def build_tone_spec_schema() -> dict:
-    """Return a JSON Schema dict for use as an Anthropic tool input_schema.
+    """Return a JSON Schema dict for use as an Anthropic tool input_schema."""
 
-    Key design decisions (D-01/D-02):
-    - amp_hash and cab_hash are "integer" (not string, not enum array).
-      The 633-block catalog is injected via system prompt, not schema.
-    - scene_config has minItems: 8 and maxItems: 8 (always 8 scenes A-H).
-    """
     param_value_schema = {
         "type": "object",
         "properties": {
             "param_index": {"type": "integer"},
-            "value": {"type": "number"},
+            "value": {"type": "number", "description": "Normalized 0.0–1.0"},
         },
         "required": ["param_index", "value"],
     }
@@ -193,31 +181,41 @@ def build_tone_spec_schema() -> dict:
     effect_spec_schema = {
         "type": "object",
         "properties": {
-            "block_hash": {"type": "integer"},
-            "category": {"type": "string"},
+            "category": {
+                "type": "string",
+                "description": (
+                    "Effect type name — must match a category in the catalog "
+                    "(e.g. 'reverb', 'delay', 'drive', 'overdrive', 'chorus', "
+                    "'tremolo', 'phaser', 'flanger', 'compressor', 'eq', 'wah', "
+                    "'pitch', 'shimmer', 'distortion'). Do NOT use block hashes here."
+                ),
+            },
             "position": {
                 "type": "string",
                 "enum": ["pre", "post"],
                 "description": (
-                    "'pre' = before the amp (drive, fuzz, wah, compressor, EQ, noise gate). "
-                    "'post' = after the cab (modulation, delay, reverb, pitch/shimmer)."
+                    "'pre' = signal path before the amp: drive, fuzz, wah, compressor, EQ, noise gate. "
+                    "'post' = signal path after the cab: modulation, delay, reverb, pitch/shimmer."
                 ),
             },
             "params": {
                 "type": "array",
                 "items": param_value_schema,
+                "description": "Optional param overrides (0.0–1.0 normalized). Leave empty to use defaults.",
             },
         },
-        "required": ["block_hash", "category", "position"],
+        "required": ["category", "position"],
     }
 
     scene_spec_schema = {
         "type": "object",
         "properties": {
-            "name": {"type": "string"},
-            "bypass_states": {
-                "type": "object",
-                "additionalProperties": {"type": "boolean"},
+            "name": {
+                "type": "string",
+                "description": (
+                    "Meaningful scene name (1-3 words). "
+                    "Examples: 'Verse Clean', 'Chorus Lead', 'Solo Boost', 'Ambient', 'Dry Crunch'."
+                ),
             },
         },
         "required": ["name"],
@@ -268,26 +266,31 @@ def build_tone_spec_schema() -> dict:
             "tone_description",
         ],
         "properties": {
+            "name": {
+                "type": "string",
+                "description": (
+                    "Creative preset name, 1-3 words, max 20 chars. "
+                    "Based on tone CHARACTER not description literal. "
+                    "Good: 'Plini Clean', 'SRV Crunch', 'Shimmer Lead'. "
+                    "Bad: 'AI Preset', 'Rich Fat Mid Range Tone'."
+                ),
+            },
             "amp_hash": {
                 "type": "integer",
-                "description": "Block hash of the amp model (uint32, from catalog system prompt).",
+                "description": "Block hash of the amp model (uint32) — pick from ### AMP section in catalog.",
             },
             "cab_hash": {
                 "type": "integer",
-                "description": "Block hash of the cab model (uint32, from catalog system prompt).",
+                "description": "Block hash of the cab model (uint32) — pick from ### CAB section in catalog.",
             },
             "effects": {
                 "type": "array",
                 "items": effect_spec_schema,
-                "minItems": 2,
                 "description": (
-                    "Signal chain effects — REQUIRED, minimum 2. "
-                    "ALWAYS include at least reverb (position='post'). "
-                    "Add drive/OD (position='pre') for crunch/lead. "
-                    "Add delay (position='post') for ambient/progressive. "
-                    "Add modulation (position='post') for clean/shimmer. "
-                    "BlockPlanner assigns actual columns automatically from position. "
-                    "params: normalized 0.0-1.0 values, or omit to use defaults."
+                    "Signal chain effects. Specify by CATEGORY NAME — do NOT pick hashes for effects. "
+                    "BlockPlanner resolves category to the best available block from catalog. "
+                    "Include 2-5 effects: always reverb (post), usually delay (post) for ambient tones, "
+                    "drive/overdrive (pre) for crunch/lead, modulation (post) for clean/shimmer."
                 ),
             },
             "scene_config": {
@@ -295,7 +298,7 @@ def build_tone_spec_schema() -> dict:
                 "items": scene_spec_schema,
                 "minItems": 8,
                 "maxItems": 8,
-                "description": "Exactly 8 scenes (A-H) with names and bypass states.",
+                "description": "Exactly 8 scenes (A–H). Give each a meaningful name.",
             },
             "stomp_groups": {
                 "type": "array",
@@ -307,10 +310,6 @@ def build_tone_spec_schema() -> dict:
             "tone_description": {
                 "type": "string",
                 "description": "Human-readable description of the tone.",
-            },
-            "name": {
-                "type": "string",
-                "description": "Short, creative preset name (1-3 words, 1-20 chars). Based on the tone character, not the description literal. Examples: 'Plini Clean', 'SRV Crunch', 'Shimmer Lead', 'Funk Strat'.",
             },
         },
     }

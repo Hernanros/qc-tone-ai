@@ -84,34 +84,31 @@ class ToneDirector:
             System prompt string with instructions and block catalog appended.
         """
         instructions = (
-            "You are a tone designer for the Quad Cortex. "
+            "You are a tone designer for the Neural DSP Quad Cortex. "
             "Call the generate_tone_spec tool with a complete ToneSpec.\n"
-            "\nRULES:\n"
-            "- name: Short creative preset name, 1-3 words, max 20 chars. "
-            "Based on the TONE CHARACTER. "
-            "Good: 'Plini Clean', 'SRV Crunch', 'Shimmer Lead', 'Funk Strat'. "
-            "Bad: 'AI Preset', 'Warm Fender Style Clean With Spring Reverb'.\n"
-            "- amp_hash: pick a hash from the ### AMP section below.\n"
-            "- cab_hash: pick a hash from the ### CAB section below.\n"
-            "- effects: Array of effect blocks. Use position='pre' or position='post'. "
-            "position='pre' (before amp): drive, overdrive, fuzz, compressor, noise gate, EQ, wah. "
-            "position='post' (after cab): modulation (chorus, tremolo, phaser, flanger), "
-            "delay, reverb, pitch/shimmer. "
-            "BlockPlanner places blocks automatically — do NOT set column, only position. "
-            "Pick hashes from the matching section below (### DRIVE, ### REVERB, etc.).\n"
-            "- scene_config: exactly 8 SceneSpec objects (scenes A-H). "
-            "Name them meaningfully: 'Verse Clean', 'Chorus Lead', 'Solo Boost', "
-            "'Ambient', 'Crunch', 'Lead', 'Full Wet', 'Dry'. "
-            "Vary bypass_states: different effects on/off per scene.\n"
-            "- Use ONLY hashes that appear in the catalog below."
+            "\n## AMP and CAB\n"
+            "Pick amp_hash from ### AMP and cab_hash from ### CAB below.\n"
+            "\n## EFFECTS (category-based — do NOT pick hashes for effects)\n"
+            "List effects by CATEGORY NAME only. BlockPlanner resolves categories to "
+            "the best available block hash automatically. Available categories:\n"
+            "  pre-amp (position='pre'): drive, overdrive, distortion, fuzz, compressor, eq, wah, noise gate\n"
+            "  post-amp (position='post'): reverb, delay, chorus, tremolo, phaser, flanger, pitch, shimmer\n"
+            "ALWAYS include: at least 1 pre-amp (drive/overdrive) + reverb (post) + delay (post).\n"
+            "\n## SCENES\n"
+            "scene_config: exactly 8 SceneSpec objects (scenes A-H). "
+            "Name them musically: 'Verse Clean', 'Chorus Crunch', 'Solo Lead', "
+            "'Ambient', 'Dry Body', 'Full Wet', 'Bridge', 'Outro'.\n"
+            "\n## PRESET NAME\n"
+            "1-3 words, max 20 chars, based on TONE CHARACTER. "
+            "Good: 'Plini Clean', 'SRV Crunch', 'Shimmer Lead'. "
+            "Bad: 'AI Preset', 'Rich Warm Tone'."
         )
-        # Group catalog by category so amps/cabs are easy to find
+        # Group catalog — show amp/cab with hashes, effects sections as reference only
         from collections import defaultdict
         by_category: dict = defaultdict(list)
         for block in catalog.iter_all():
             by_category[block.category].append(block)
 
-        # Put amp and cab first so LLM sees them prominently
         priority = ["amp", "cab"]
         ordered_cats = priority + [c for c in by_category if c not in priority]
 
@@ -121,21 +118,26 @@ class ToneDirector:
                 continue
             lines.append(f"### {cat.upper()}")
             for block in by_category[cat]:
-                if block.simulates:
-                    lines.append(
-                        f"0x{block.block_hash:08X}: {block.name} | simulates: {block.simulates}"
-                    )
+                if cat in priority:
+                    # AMP and CAB: show hashes for LLM to pick
+                    if block.simulates:
+                        lines.append(
+                            f"0x{block.block_hash:08X}: {block.name} | simulates: {block.simulates}"
+                        )
+                    else:
+                        lines.append(f"0x{block.block_hash:08X}: {block.name}")
                 else:
-                    lines.append(f"0x{block.block_hash:08X}: {block.name}")
+                    # Effects: show names only — LLM uses category, not hash
+                    lines.append(f"  {block.name}")
             lines.append("")
         return "\n".join(lines)
 
     _EFFECTS_DEMAND = (
-        "\n\nCRITICAL — effects[] MUST contain at least 2 blocks. "
-        "ALWAYS include reverb (position='post') and at least one of: "
-        "delay (position='post'), chorus/modulation (position='post'), or drive/overdrive (position='pre'). "
-        "Pick hashes from ### REVERB / ### DELAY / ### MODULATION / ### DRIVE in the catalog. "
-        "Leave params[] empty to use defaults."
+        "\n\nCRITICAL — effects[] must contain at least 3 entries: "
+        "1 pre-amp (position='pre', category='drive' or 'overdrive') + "
+        "reverb (position='post', category='reverb') + "
+        "delay (position='post', category='delay'). "
+        "Use only the category name — no block_hash field. params=[]."
     )
 
     def _build_user_message(self, prompt: str, artist_profile) -> str:
@@ -194,9 +196,10 @@ class ToneDirector:
         if prior_violations is not None:
             effects_missing = any("effect" in v.lower() for v in prior_violations)
             extra = (
-                " You MUST add at least 2 effects: pick one hash from ### REVERB "
-                "(position='post') and one from ### DELAY or ### MODULATION (position='post'). "
-                "Set params to []."
+                " Fix effects: use category names only (no block_hash). "
+                "Add {\"category\": \"drive\", \"position\": \"pre\", \"params\": []}, "
+                "{\"category\": \"reverb\", \"position\": \"post\", \"params\": []}, "
+                "{\"category\": \"delay\", \"position\": \"post\", \"params\": []}."
                 if effects_missing else ""
             )
             feedback = (
