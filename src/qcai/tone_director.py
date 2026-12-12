@@ -31,7 +31,7 @@ if TYPE_CHECKING:
 
 # Sonnet gives dramatically better musical reasoning and amp selection than Haiku.
 # The old HTTP-400 issue with forced tool_choice no longer applies to current Sonnet.
-TONE_DIRECTOR_MODEL = "claude-3-5-sonnet-20241022"
+TONE_DIRECTOR_MODEL = "claude-sonnet-5-5"
 
 # T-03-08: hard cap at 3 retries — no retry storm possible.
 MAX_RETRIES = 3
@@ -86,8 +86,9 @@ class ToneDirector:
         """
         instructions = """\
 You are an expert guitar tone designer for the Neural DSP Quad Cortex.
-Call the generate_tone_spec tool. Your job is to translate the player's
-description into a preset that ACTUALLY SOUNDS like what they asked for.
+You MUST call the generate_tone_spec tool — do not write text, only call the tool.
+Your job is to translate the player's description into a preset that ACTUALLY SOUNDS
+like what they asked for.
 
 ## AMP SELECTION — THIS IS THE MOST IMPORTANT DECISION
 Match the amp character to the requested tone. Guidelines:
@@ -241,6 +242,7 @@ Bad: 'AI Preset', 'Rich Warm Tone', 'Guitar Sound'"""
             "name": "generate_tone_spec",
             "description": "Emit a complete ToneSpec for a Quad Cortex preset.",
             "input_schema": build_tone_spec_schema(),
+            "strict": True,
         }
         response = self.client.messages.create(
             model=self.model,
@@ -248,7 +250,7 @@ Bad: 'AI Preset', 'Rich Warm Tone', 'Guitar Sound'"""
             system=system,
             messages=[{"role": "user", "content": user_msg}],
             tools=[tool_def],
-            tool_choice={"type": "tool", "name": "generate_tone_spec"},
+            tool_choice={"type": "auto"},
         )
         if response.stop_reason != "tool_use":
             raise GenerationError(

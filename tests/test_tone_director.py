@@ -179,7 +179,7 @@ class TestToneDirectorGenerate:
         assert "sonnet" in call_kwargs["model"].lower()
 
     def test_calls_messages_create_with_correct_tool_choice(self):
-        """generate() uses tool_choice={"type":"tool","name":"generate_tone_spec"}."""
+        """generate() uses tool_choice={"type":"auto"} (forced tool_choice removed in Sonnet 5.5)."""
         director, mock_client = self._make_director()
         mock_msg = _make_mock_message(_make_valid_tone_spec_dict())
         mock_client.messages.create.return_value = mock_msg
@@ -187,10 +187,7 @@ class TestToneDirectorGenerate:
         director.generate("blues tone", _make_mock_catalog(), _make_passing_planner())
 
         call_kwargs = mock_client.messages.create.call_args.kwargs
-        assert call_kwargs["tool_choice"] == {
-            "type": "tool",
-            "name": "generate_tone_spec",
-        }
+        assert call_kwargs["tool_choice"] == {"type": "auto"}
 
     def test_system_prompt_contains_block_enum_lines(self):
         """System prompt contains lines matching 0xHHHHHHHH: name | category format."""
