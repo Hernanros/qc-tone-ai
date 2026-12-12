@@ -31,7 +31,7 @@ if TYPE_CHECKING:
 
 # Sonnet gives dramatically better musical reasoning and amp selection than Haiku.
 # The old HTTP-400 issue with forced tool_choice no longer applies to current Sonnet.
-TONE_DIRECTOR_MODEL = "claude-sonnet-4-5-20250514"
+TONE_DIRECTOR_MODEL = "claude-3-5-sonnet-20241022"
 
 # T-03-08: hard cap at 3 retries — no retry storm possible.
 MAX_RETRIES = 3
