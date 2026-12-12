@@ -681,6 +681,26 @@ class SessionManager:
                 time.sleep(0.1)
         logger.debug("SessionManager: grid blocks + bypass written for preset=%r slot=%d", graph.name, slot)
 
+        # Send dedicated port routing messages — Pitfall 10: one field per message.
+        # Combining in_portid and out_portid in the same GridMessage causes one to be
+        # silently dropped. Send two separate messages per chain for multi-row routing.
+        for chain in graph.chains:
+            if chain.in_portid != 0:
+                in_msg = pa.GridMessage(action=_ACTION_UPDATE)
+                in_chain = in_msg.preset.chains.add()
+                in_chain.row = chain.row
+                in_chain.in_portid = chain.in_portid
+                self._send_message(pa.CortexMessageType.Grid, in_msg)
+                time.sleep(0.1)
+            if chain.out_portid != 0:
+                out_msg = pa.GridMessage(action=_ACTION_UPDATE)
+                out_chain = out_msg.preset.chains.add()
+                out_chain.row = chain.row
+                out_chain.out_portid = chain.out_portid
+                self._send_message(pa.CortexMessageType.Grid, out_msg)
+                time.sleep(0.1)
+        logger.debug("SessionManager: port routing messages sent")
+
         # Step 4: send dedicated SceneLabel messages — the QC uses these to persist
         # scene names, separate from BinaryPreset.scene_labels in the grid state.
         for i, label in enumerate(graph.scene_labels[:8]):

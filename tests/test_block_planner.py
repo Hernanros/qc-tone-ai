@@ -175,10 +175,10 @@ class TestBlockPlannerHashValidation:
         ])
         planner = BlockPlanner(catalog)
         graph = planner.assemble(spec)
-        chain = graph.chains[0]
-        amp_block = next(b for b in chain.blocks if b.model_hash == AMP_HASH)
-        cab_block = next(b for b in chain.blocks if b.model_hash == CAB_HASH)
-        fx_block = next(b for b in chain.blocks if b.model_hash == FX_HASH)
+        all_blocks = [b for c in graph.chains for b in c.blocks]
+        amp_block = next(b for b in all_blocks if b.model_hash == AMP_HASH)
+        cab_block = next(b for b in all_blocks if b.model_hash == CAB_HASH)
+        fx_block = next(b for b in all_blocks if b.model_hash == FX_HASH)
         # Hashes preserved exactly
         assert amp_block.model_hash == AMP_HASH
         assert cab_block.model_hash == CAB_HASH
@@ -244,8 +244,8 @@ class TestBlockPlannerExpressionPedal:
         planner = BlockPlanner(catalog)
         graph = planner.assemble(spec)
 
-        chain = graph.chains[0]
-        amp_block = next(b for b in chain.blocks if b.model_hash == AMP_HASH)
+        all_blocks = [b for c in graph.chains for b in c.blocks]
+        amp_block = next(b for b in all_blocks if b.model_hash == AMP_HASH)
         # Amp must have an expression ParamGraph entry
         ep_params = [p for p in amp_block.params if p.expression_min is not None]
         assert len(ep_params) == 1, (

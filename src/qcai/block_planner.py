@@ -18,6 +18,12 @@ from qcai.tone_spec import ToneSpec
 from qcai.models import PresetGraph, BlockGraph, ChainGraph, ParamGraph, StompAssignment
 from qcai.errors import ValidationError, BlockNotFoundError
 
+# Port routing constants (pyquadcortex/protocol/enums.py values, confirmed from source)
+_PORT_IN_INPUT_1 = 1    # Guitar/instrument input jack 1
+_PORT_IN_PREV_ROW = 7   # Receive from the previous row's output (series chain)
+_PORT_OUT_EMPTY = 0     # No physical output jack; signal is tapped by PREV_ROW on next row
+_PORT_OUT_MULTIPLE = 19 # Multi-Out (factory preset standard — sends to all physical outputs)
+
 
 class BlockPlanner:
     """Assembles a PresetGraph from a validated ToneSpec.
@@ -256,17 +262,32 @@ class BlockPlanner:
             params = [ParamGraph(index=p.param_index, float_value=p.value) for p in effect.params]
             return BlockGraph(model_hash=effect.block_hash, column=col, params=params)
 
-        # All blocks on row 0 — QC rows are parallel paths, NOT series continuations.
-        # Putting pre-effects on row 1 would create a disconnected floating chain.
-        # 8-column spread: pre at 0-2, amp at 3, cab at 4, gap at 5, post at 6-7.
+        # 2-row series layout using QC inter-row port routing:
+        #   Row 0 (pre-effects): in=INPUT_1 (guitar), out=EMPTY (feeds row 1 internally)
+        #   Row 1 (amp+cab+post): in=PREV_ROW (receives row 0 output), out=MULTIPLE (main out)
+        # Column positions are shared visually: pre at 0-2 on row 0;
+        # amp at 3, cab at 4, gap at 5, post at 6-7 on row 1.
+        # When no pre-effects exist, single row: in=INPUT_1, out=MULTIPLE.
         pre_blocks = [_build_effect(e, i) for i, e in enumerate(pre_effects)]
         amp_block = BlockGraph(model_hash=spec.amp_hash, column=amp_col, params=[])
         cab_block = BlockGraph(model_hash=spec.cab_hash, column=cab_col, params=[])
         post_blocks = [_build_effect(e, self._POST_START_COL + i) for i, e in enumerate(post_effects)]
+        main_blocks = [amp_block, cab_block] + post_blocks
 
-        main_blocks = pre_blocks + [amp_block, cab_block] + post_blocks
-
-        chains = [ChainGraph(row=0, blocks=main_blocks)]
+        if pre_blocks:
+            chains = [
+                ChainGraph(row=0, in_portid=_PORT_IN_INPUT_1, out_portid=_PORT_OUT_EMPTY,
+                           blocks=pre_blocks),
+                ChainGraph(row=1, in_portid=_PORT_IN_PREV_ROW, out_portid=_PORT_OUT_MULTIPLE,
+                           blocks=main_blocks),
+            ]
+            _pre_row, _main_row = 0, 1
+        else:
+            chains = [
+                ChainGraph(row=0, in_portid=_PORT_IN_INPUT_1, out_portid=_PORT_OUT_MULTIPLE,
+                           blocks=main_blocks),
+            ]
+            _pre_row, _main_row = 0, 0
 
         # --- Step 6: Build metadata and PresetGraph ---
         if spec.name:
@@ -309,29 +330,33 @@ class BlockPlanner:
 
         reverb_seen = False
         delay_seen = False
-        bstate.rows.setdefault(0, {})
+        bstate.rows.setdefault(_pre_row, {})
+        bstate.rows.setdefault(_main_row, {})
         for block in pre_blocks:
-            bstate.rows[0][block.column] = list(PRE_BYPASS)
+            bstate.rows[_pre_row][block.column] = list(PRE_BYPASS)
         for effect, block in zip(post_effects, post_blocks):
             cat = effect.category.lower()
             if "reverb" in cat and not reverb_seen:
-                bstate.rows[0][block.column] = list(REV_BYPASS)
+                bstate.rows[_main_row][block.column] = list(REV_BYPASS)
                 reverb_seen = True
             elif "delay" in cat and not delay_seen:
-                bstate.rows[0][block.column] = list(DELAY_BYPASS)
+                bstate.rows[_main_row][block.column] = list(DELAY_BYPASS)
                 delay_seen = True
             else:
-                bstate.rows[0][block.column] = list(OTHER_BYPASS)
+                bstate.rows[_main_row][block.column] = list(OTHER_BYPASS)
         graph.bypass_state = bstate
+
+        # Build a col→row lookup so expression pedal and stomp wiring can find
+        # which row a block lives on (pre-effects on _pre_row, rest on _main_row).
+        col_to_row = {b.column: _pre_row for b in pre_blocks}
+        col_to_row.update({b.column: _main_row for b in main_blocks})
+        all_blocks_flat = pre_blocks + main_blocks
 
         # --- Step 7: Wire expression pedal into target block ---
         ep = spec.expression_pedal
         if ep is not None:
-            all_blocks_flat = pre_blocks + main_blocks
-            target_block = next(
-                (b for b in all_blocks_flat if b.column == _slot_to_column(ep.block_slot, amp_col, cab_col)),
-                None,
-            )
+            target_col = _slot_to_column(ep.block_slot, amp_col, cab_col)
+            target_block = next((b for b in all_blocks_flat if b.column == target_col), None)
             if target_block is not None:
                 ep_param = ParamGraph(
                     index=ep.param_index,
@@ -341,18 +366,15 @@ class BlockPlanner:
                 )
                 target_block.params.append(ep_param)
 
-        # --- Step 8: Build stomp assignments ---
-        all_blocks_flat = pre_blocks + main_blocks
+        # --- Step 8: Build stomp assignments (use block's actual row) ---
         for sg in spec.stomp_groups:
-            stomped_block = next(
-                (b for b in all_blocks_flat if b.column == _slot_to_column(sg.block_slot, amp_col, cab_col)),
-                None,
-            )
+            target_col = _slot_to_column(sg.block_slot, amp_col, cab_col)
+            stomped_block = next((b for b in all_blocks_flat if b.column == target_col), None)
             if stomped_block is not None:
                 graph.stomp_assignments.append(
                     StompAssignment(
                         stomp_index=sg.stomp_index,
-                        row=0,
+                        row=col_to_row.get(stomped_block.column, 0),
                         column=stomped_block.column,
                     )
                 )
