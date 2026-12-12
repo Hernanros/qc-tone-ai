@@ -242,7 +242,6 @@ Bad: 'AI Preset', 'Rich Warm Tone', 'Guitar Sound'"""
             "name": "generate_tone_spec",
             "description": "Emit a complete ToneSpec for a Quad Cortex preset.",
             "input_schema": build_tone_spec_schema(),
-            "strict": True,
         }
         response = self.client.messages.create(
             model=self.model,
